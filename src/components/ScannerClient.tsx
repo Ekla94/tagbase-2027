@@ -124,12 +124,12 @@ export function ScannerClient({
 
   const submitQr = useCallback(
     async (payload: string) => {
-      if (!permissions.canWrite) {
+      if (!permissions.canScan) {
         setNetworkError(null);
         setResult({
           verdict: "RED",
           code: "FORBIDDEN",
-          message: "Read-only demo organizer cannot check in tickets.",
+          message: "You do not have permission to scan tickets.",
         });
         return;
       }
@@ -178,11 +178,11 @@ export function ScannerClient({
         setSubmitting(false);
       }
     },
-    [permissions.canWrite]
+    [permissions.canScan]
   );
 
   const startCamera = useCallback(async () => {
-    if (!permissions.canWrite) return;
+    if (!permissions.canScan) return;
     setCameraError(null);
     setResult(null);
     setNetworkError(null);
@@ -216,7 +216,7 @@ export function ScannerClient({
           : "Could not access camera. Check HTTPS/permissions or paste the code below."
       );
     }
-  }, [pauseCameraAfterDecode, permissions.canWrite, submitQr]);
+  }, [pauseCameraAfterDecode, permissions.canScan, submitQr]);
 
   const handleScanNextTicket = useCallback(() => {
     setResult(null);
@@ -420,8 +420,9 @@ export function ScannerClient({
           role="note"
           className="border-l-4 border-status-warn bg-status-warn-bg px-4 py-3 text-sm text-status-warn-text"
         >
-          <strong>Read-only demo:</strong> Check-in and undo are disabled and
-          blocked by the server.
+          <strong>Demo scanner mode:</strong> You can scan and check in tickets
+          (including GREEN &rarr; YELLOW duplicate checks). Attendee and scanner
+          names are masked, and Undo remains restricted to full organizers.
         </div>
       )}
 
@@ -568,7 +569,7 @@ export function ScannerClient({
           {!cameraActive ? (
             <button
               type="button"
-              disabled={!permissions.canWrite}
+              disabled={!permissions.canScan}
               onClick={startCamera}
               className="min-h-[48px] w-full rounded-[2px] bg-vermilion px-4 text-xs font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
             >
@@ -621,12 +622,12 @@ export function ScannerClient({
             value={manualPayload}
             onChange={(e) => setManualPayload(e.target.value)}
             placeholder="Paste QR token payload (tb1.xxx.yyy)"
-            disabled={!permissions.canWrite}
+            disabled={!permissions.canScan}
             className="min-h-[46px] flex-1 rounded-[2px] border border-rule-strong bg-bg px-3 font-mono text-xs text-fg placeholder:text-muted/70 disabled:opacity-50"
           />
           <button
             type="submit"
-            disabled={!permissions.canWrite || submitting || !manualPayload.trim()}
+            disabled={!permissions.canScan || submitting || !manualPayload.trim()}
             className="inline-flex min-h-[48px] items-center justify-center gap-2 border border-rule-strong bg-surface px-5 text-xs font-semibold uppercase tracking-[0.06em] text-fg hover:border-fg disabled:cursor-not-allowed disabled:opacity-40"
           >
             <IconSwap
@@ -705,7 +706,7 @@ export function ScannerClient({
                   {row.status === "CONFIRMED" && !row.checkedInAt && (
                     <button
                       type="button"
-                      disabled={!permissions.canWrite || submitting}
+                      disabled={!permissions.canScan || submitting}
                       onClick={() => handleManualCheckIn(row.id)}
                       className="min-h-[44px] border border-status-ok bg-status-ok-bg px-3.5 text-xs font-semibold text-status-ok-text disabled:opacity-40"
                     >

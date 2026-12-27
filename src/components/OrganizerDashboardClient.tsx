@@ -84,6 +84,7 @@ interface AuditRow {
 
 export interface OrganizerPermissionsView {
   canView: boolean;
+  canScan: boolean;
   canWrite: boolean;
   canExport: boolean;
   canSeeUnmaskedEmails: boolean;

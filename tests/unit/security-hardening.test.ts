@@ -2,7 +2,7 @@ import { Role } from "@prisma/client";
 import { describe, expect, it } from "vitest";
 import { verifySameOrigin } from "@/lib/csrf";
 import { escapeCsvCell } from "@/lib/csv";
-import { formatNameForViewer } from "@/lib/permissions";
+import { canPerformOrganizerWriteAction, canScanCheckIn, formatNameForViewer } from "@/lib/permissions";
 import { extractClientIpFromHeaders } from "@/lib/rate-limit";
 import {
   maskName,
@@ -63,6 +63,15 @@ describe("Security hardening", () => {
     expect(formatNameForViewer("Aarav Menon", Role.ORGANIZER)).toBe("Aarav Menon");
     expect(formatNameForViewer("Aarav Menon", Role.DEMO_ORGANIZER)).toBe("A*** M***");
     expect(formatNameForViewer("Aarav Menon", Role.ATTENDEE)).toBe("A*** M***");
+  });
+
+  it("allows DEMO_ORGANIZER to use scanner check-in while blocking general writes", () => {
+    expect(canScanCheckIn(Role.ORGANIZER)).toBe(true);
+    expect(canScanCheckIn(Role.DEMO_ORGANIZER)).toBe(true);
+    expect(canScanCheckIn(Role.ATTENDEE)).toBe(false);
+    expect(canPerformOrganizerWriteAction(Role.ORGANIZER)).toBe(true);
+    expect(canPerformOrganizerWriteAction(Role.DEMO_ORGANIZER)).toBe(false);
+    expect(canPerformOrganizerWriteAction(Role.ATTENDEE)).toBe(false);
   });
 
   it("blocks open redirect bypasses in callbackUrl", () => {

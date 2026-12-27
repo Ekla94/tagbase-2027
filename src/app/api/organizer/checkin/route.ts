@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireOrganizerWrite } from "@/lib/auth";
+import { requireScannerAccess } from "@/lib/auth";
 import { checkInByQrPayload, checkInManually } from "@/lib/checkin";
 import { verifySameOrigin } from "@/lib/csrf";
+import { RATE_LIMIT_RULES, checkRateLimit } from "@/lib/rate-limit";
 import { parseJsonBody } from "@/lib/validation";
 
 const checkinSchema = z.discriminatedUnion("mode", [
@@ -21,8 +22,19 @@ export async function POST(req: Request) {
   const originCheck = verifySameOrigin(req);
   if (!originCheck.ok) return originCheck.response;
 
-  const auth = await requireOrganizerWrite();
+  const auth = await requireScannerAccess();
   if (!auth.ok) return auth.response;
+
+  const rate = await checkRateLimit(RATE_LIMIT_RULES.SCAN_USER, auth.user.id);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: "Too many scan attempts. Please wait a moment." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rate.retryAfterSeconds) },
+      }
+    );
+  }
 
   const parsed = await parseJsonBody(req, checkinSchema);
   if (!parsed.ok) {
@@ -37,10 +49,12 @@ export async function POST(req: Request) {
       ? await checkInByQrPayload({
           rawPayload: parsed.data.payload,
           organizerId: auth.user.id,
+          viewerRole: auth.user.role,
         })
       : await checkInManually({
           bookingId: parsed.data.bookingId,
           organizerId: auth.user.id,
+          viewerRole: auth.user.role,
           note: parsed.data.note,
         });
 

@@ -27,6 +27,7 @@ export const RATE_LIMIT_RULES = {
   RESERVE_USER: { scope: "reserve:user", limit: 15, windowSeconds: 60 },
   RESERVE_IP: { scope: "reserve:ip", limit: 80, windowSeconds: 60 },
   PAYMENT_USER: { scope: "payment:user", limit: 20, windowSeconds: 60 },
+  SCAN_USER: { scope: "scan:user", limit: 60, windowSeconds: 60 },
 } as const satisfies Record<string, RateLimitRule>;
 
 export function hashRateLimitSubject(value: string): string {

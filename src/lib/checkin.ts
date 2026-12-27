@@ -1,5 +1,6 @@
-import { BookingStatus, PrismaClient } from "@prisma/client";
+import { BookingStatus, PrismaClient, Role } from "@prisma/client";
 import { prisma } from "./db";
+import { formatNameForViewer } from "./permissions";
 import { verifySignedTicketPayload } from "./tickets";
 
 export type CheckInVerdict = "GREEN" | "YELLOW" | "RED";
@@ -33,11 +34,12 @@ export interface CheckInResult {
 async function performAtomicCheckIn(params: {
   whereClause: { kind: "token"; token: string } | { kind: "id"; bookingId: string };
   organizerId: string;
+  viewerRole: Role;
   auditAction: "CHECK_IN_QR" | "CHECK_IN_MANUAL";
   note?: string;
   db: PrismaClient;
 }): Promise<CheckInResult> {
-  const { whereClause, organizerId, auditAction, note, db } = params;
+  const { whereClause, organizerId, viewerRole, auditAction, note, db } = params;
 
   // 1. Atomic conditional UPDATE (single statement, row-locked by PostgreSQL)
   const updatedRows =
@@ -118,11 +120,17 @@ async function performAtomicCheckIn(params: {
         id: row.id,
         bookingCode: row.booking_code,
         status: row.status,
-        attendeeName: attendee?.name ?? "Attendee",
+        attendeeName: formatNameForViewer(
+          attendee?.name ?? "Attendee",
+          viewerRole
+        ),
         seatLabel: seat?.label ?? null,
         originalSeatNumber: row.original_seat_number,
         checkedInAt: row.checked_in_at.toISOString(),
-        checkedInByName: organizer?.name ?? "Organizer",
+        checkedInByName: formatNameForViewer(
+          organizer?.name ?? "Organizer",
+          viewerRole
+        ),
       },
     };
   }
@@ -174,11 +182,13 @@ async function performAtomicCheckIn(params: {
         id: existing.id,
         bookingCode: existing.bookingCode,
         status: existing.status,
-        attendeeName: existing.user.name,
+        attendeeName: formatNameForViewer(existing.user.name, viewerRole),
         seatLabel: existing.seat?.label ?? null,
         originalSeatNumber: existing.originalSeatNumber,
         checkedInAt: existing.checkedInAt?.toISOString() ?? null,
-        checkedInByName: existing.checkedInBy?.name ?? null,
+        checkedInByName: existing.checkedInBy?.name
+          ? formatNameForViewer(existing.checkedInBy.name, viewerRole)
+          : null,
       },
     };
   }
@@ -206,11 +216,14 @@ async function performAtomicCheckIn(params: {
         id: existing.id,
         bookingCode: existing.bookingCode,
         status: existing.status,
-        attendeeName: existing.user.name,
+        attendeeName: formatNameForViewer(existing.user.name, viewerRole),
         seatLabel: existing.seat?.label ?? null,
         originalSeatNumber: existing.originalSeatNumber,
         checkedInAt: existing.checkedInAt.toISOString(),
-        checkedInByName: existing.checkedInBy?.name ?? "Organizer",
+        checkedInByName: formatNameForViewer(
+          existing.checkedInBy?.name ?? "Organizer",
+          viewerRole
+        ),
       },
     };
   }
@@ -225,9 +238,11 @@ async function performAtomicCheckIn(params: {
 export async function checkInByQrPayload(params: {
   rawPayload: string;
   organizerId: string;
+  viewerRole?: Role;
   db?: PrismaClient;
 }): Promise<CheckInResult> {
   const db = params.db ?? prisma;
+  const viewerRole = params.viewerRole ?? Role.ORGANIZER;
   const verified = verifySignedTicketPayload(params.rawPayload);
 
   if (!verified.ok) {
@@ -253,6 +268,7 @@ export async function checkInByQrPayload(params: {
   return performAtomicCheckIn({
     whereClause: { kind: "token", token: verified.token },
     organizerId: params.organizerId,
+    viewerRole,
     auditAction: "CHECK_IN_QR",
     db,
   });
@@ -261,6 +277,7 @@ export async function checkInByQrPayload(params: {
 export async function checkInManually(params: {
   bookingId: string;
   organizerId: string;
+  viewerRole?: Role;
   note?: string;
   db?: PrismaClient;
 }): Promise<CheckInResult> {
@@ -268,6 +285,7 @@ export async function checkInManually(params: {
   return performAtomicCheckIn({
     whereClause: { kind: "id", bookingId: params.bookingId },
     organizerId: params.organizerId,
+    viewerRole: params.viewerRole ?? Role.ORGANIZER,
     auditAction: "CHECK_IN_MANUAL",
     note: params.note,
     db,
