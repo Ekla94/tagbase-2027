@@ -132,14 +132,14 @@ export default async function HomePage() {
     <>
       <InteractiveNetworkBg />
       <main className="relative z-10 mx-auto max-w-6xl px-4 pb-10 pt-4 sm:px-6 sm:pt-5">
-      {/* Gig-poster masthead: headline only — date/venue/price live ONCE inside the ticket stub */}
-      <header className="tb-enter-headline border-b border-rule pb-4 sm:pb-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted sm:text-[11px]">
+      {/* Gig-poster masthead: mask reveal on eyebrow & headline (visible by default) */}
+      <header className="border-b border-rule pb-4 sm:pb-5">
+        <div className="tb-enter-eyebrow flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted sm:text-[11px]">
           <span>{EVENT_VENUE}</span>
           <span className="tabular-nums">{TOTAL_SEATS} Seats</span>
         </div>
 
-        <h1 className="mt-2 font-poster text-[clamp(3rem,12vw,7rem)] uppercase leading-[0.86] tracking-[-0.01em] text-fg sm:mt-2.5">
+        <h1 className="tb-enter-headline mt-2 font-poster text-[clamp(3rem,12vw,7rem)] uppercase leading-[0.86] tracking-[-0.01em] text-fg sm:mt-2.5">
           {EVENT_NAME}
         </h1>
       </header>

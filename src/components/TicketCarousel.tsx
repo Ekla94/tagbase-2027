@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { formatINRFromPaise, formatTimestampIST } from "@/lib/format";
 import { CheckmarkDraw } from "./CheckmarkDraw";
+import { CopyButton } from "./CopyButton";
 import { DecodeText } from "./DecodeText";
 import { TicketStub } from "./TicketStub";
 import { formatPosterDateIST, formatPosterTimeIST } from "./ui-format";
@@ -54,19 +55,23 @@ function PassCard({ pass }: { pass: TicketPassView }) {
   // QR MUST always stay on pure #FFFFFF white, flat, unanimated, with wide quiet zone!
   const stub = isValid ? (
     <div className="flex flex-col items-center gap-3">
-      <div className="bg-white p-3">
+      <div
+        data-qr-surface="true"
+        className="select-none bg-white p-3 touch-auto"
+      >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={`/api/bookings/${pass.id}/qr`}
           alt={`Entry QR code for booking ${pass.bookingCode}`}
           width={168}
           height={168}
+          draggable={false}
           className="block h-[156px] w-[156px] bg-white"
         />
       </div>
       <a
         href={`/api/bookings/${pass.id}/qr?download=1`}
-        className="flex min-h-[44px] w-full items-center justify-center rounded-[2px] bg-vermilion px-3 py-2 text-center text-xs font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover"
+        className="flex min-h-[48px] w-full items-center justify-center rounded-[2px] bg-vermilion px-3 py-2 text-center text-xs font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover"
       >
         Download QR
       </a>
@@ -78,7 +83,7 @@ function PassCard({ pass }: { pass: TicketPassView }) {
       </p>
       <Link
         href={`/checkout/${pass.id}`}
-        className="flex min-h-[44px] w-full items-center justify-center rounded-[2px] bg-vermilion px-3 py-2 text-center text-xs font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover"
+        className="flex min-h-[48px] w-full items-center justify-center rounded-[2px] bg-vermilion px-3 py-2 text-center text-xs font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover"
       >
         Resume Pay
       </Link>
@@ -111,8 +116,13 @@ function PassCard({ pass }: { pass: TicketPassView }) {
           <dt className="font-mono text-[10px] uppercase tracking-[0.12em] text-ticket-muted">
             Booking ID
           </dt>
-          <dd className="mt-0.5 font-mono font-semibold text-ticket-fg">
+          <dd className="mt-0.5 flex items-center gap-2 font-mono font-semibold text-ticket-fg">
             <DecodeText text={pass.bookingCode} />
+            <CopyButton
+              value={pass.bookingCode}
+              label={`Copy booking ID ${pass.bookingCode}`}
+              variant="ticket"
+            />
           </dd>
         </div>
         <div>
@@ -186,6 +196,8 @@ export function TicketCarousel({ passes }: { passes: TicketPassView[] }) {
     passes.findIndex((p) => p.status === "CONFIRMED" || p.status === "PENDING")
   );
   const [activeIndex, setActiveIndex] = useState(initialIndex);
+  const [rubberX, setRubberX] = useState(0);
+  const [dragging, setDragging] = useState(false);
   const dragStartXRef = useRef<number | null>(null);
 
   if (passes.length === 1) {
@@ -193,11 +205,11 @@ export function TicketCarousel({ passes }: { passes: TicketPassView[] }) {
   }
 
   function prev() {
-    setActiveIndex((i) => (i > 0 ? i - 1 : passes.length - 1));
+    setActiveIndex((i) => (i > 0 ? i - 1 : i));
   }
 
   function next() {
-    setActiveIndex((i) => (i < passes.length - 1 ? i + 1 : 0));
+    setActiveIndex((i) => (i < passes.length - 1 ? i + 1 : i));
   }
 
   function handleKeyDown(e: React.KeyboardEvent) {
@@ -210,6 +222,17 @@ export function TicketCarousel({ passes }: { passes: TicketPassView[] }) {
     }
   }
 
+  function finishDrag(endX?: number) {
+    if (dragStartXRef.current === null) return;
+    const delta = endX !== undefined ? endX - dragStartXRef.current : 0;
+    dragStartXRef.current = null;
+    setDragging(false);
+    setRubberX(0);
+
+    if (delta > 50 && activeIndex > 0) prev();
+    else if (delta < -50 && activeIndex < passes.length - 1) next();
+  }
+
   const current = passes[activeIndex];
   const behindCount = Math.min(2, passes.length - 1);
 
@@ -218,16 +241,34 @@ export function TicketCarousel({ passes }: { passes: TicketPassView[] }) {
       tabIndex={0}
       onKeyDown={handleKeyDown}
       aria-label="Booking passes carousel. Use left and right arrow keys to switch passes."
-      className="space-y-4 focus-visible:outline-2 focus-visible:outline-offset-4"
+      className="space-y-4 touch-pan-y focus-visible:outline-2 focus-visible:outline-offset-4"
       onPointerDown={(e) => {
+        // Phase 10 #4: Dragging must NEVER start on the QR surface or interactive buttons/links
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('[data-qr-surface="true"], button, a, input')) {
+          dragStartXRef.current = null;
+          return;
+        }
         dragStartXRef.current = e.clientX;
+        setDragging(true);
       }}
-      onPointerUp={(e) => {
+      onPointerMove={(e) => {
         if (dragStartXRef.current === null) return;
         const delta = e.clientX - dragStartXRef.current;
-        dragStartXRef.current = null;
-        if (delta > 50) prev();
-        else if (delta < -50) next();
+        const atStart = activeIndex === 0 && delta > 0;
+        const atEnd = activeIndex === passes.length - 1 && delta < 0;
+        if (atStart || atEnd) {
+          // Strict rubber-band resistance capped at 24px
+          const sign = delta >= 0 ? 1 : -1;
+          setRubberX(sign * Math.min(24, Math.abs(delta) * 0.28));
+        } else {
+          setRubberX(0);
+        }
+      }}
+      onPointerUp={(e) => finishDrag(e.clientX)}
+      onPointerCancel={() => finishDrag()}
+      onPointerLeave={() => {
+        if (dragStartXRef.current !== null) finishDrag();
       }}
     >
       {/* Controls */}
@@ -239,16 +280,18 @@ export function TicketCarousel({ passes }: { passes: TicketPassView[] }) {
           <button
             type="button"
             onClick={prev}
+            disabled={activeIndex === 0}
             aria-label="Previous booking pass"
-            className="inline-flex h-11 w-11 items-center justify-center border border-rule-strong text-fg hover:border-fg hover:bg-surface"
+            className="inline-flex h-11 w-11 items-center justify-center border border-rule-strong text-fg transition-[border-color,background-color,opacity] duration-[var(--tb-dur-fast)] hover:border-fg hover:bg-surface disabled:cursor-not-allowed disabled:opacity-35"
           >
             <ChevronLeft className="h-5 w-5" />
           </button>
           <button
             type="button"
             onClick={next}
+            disabled={activeIndex === passes.length - 1}
             aria-label="Next booking pass"
-            className="inline-flex h-11 w-11 items-center justify-center border border-rule-strong text-fg hover:border-fg hover:bg-surface"
+            className="inline-flex h-11 w-11 items-center justify-center border border-rule-strong text-fg transition-[border-color,background-color,opacity] duration-[var(--tb-dur-fast)] hover:border-fg hover:bg-surface disabled:cursor-not-allowed disabled:opacity-35"
           >
             <ChevronRight className="h-5 w-5" />
           </button>
@@ -269,7 +312,17 @@ export function TicketCarousel({ passes }: { passes: TicketPassView[] }) {
             className="absolute inset-x-2 bottom-2 top-2 border border-rule-strong bg-surface opacity-90"
           />
         )}
-        <div className="relative z-10">
+        <div
+          data-carousel-track="true"
+          data-rubber-x={String(Math.round(rubberX))}
+          style={{
+            transform: rubberX !== 0 ? `translateX(${rubberX}px)` : undefined,
+            transition: dragging
+              ? "none"
+              : "transform var(--tb-dur-mid) var(--tb-ease)",
+          }}
+          className="relative z-10"
+        >
           <PassCard key={current.id} pass={current} />
         </div>
       </div>
@@ -282,7 +335,7 @@ export function TicketCarousel({ passes }: { passes: TicketPassView[] }) {
               type="button"
               onClick={() => setActiveIndex(idx)}
               aria-current={idx === activeIndex ? "true" : undefined}
-              className={`min-h-[40px] border px-3 py-1 font-mono text-[11px] uppercase tracking-[0.08em] ${
+              className={`min-h-[44px] border px-3 py-1 font-mono text-[11px] uppercase tracking-[0.08em] transition-[border-color,background-color,color] duration-[var(--tb-dur-fast)] ${
                 idx === activeIndex
                   ? "border-fg bg-fg text-bg"
                   : "border-rule text-muted hover:border-fg hover:text-fg"

@@ -1,12 +1,13 @@
 "use client";
 
-import { AlertTriangle, WifiOff, XCircle } from "lucide-react";
+import { AlertTriangle, Loader2, Search, ShieldCheck, WifiOff, XCircle } from "lucide-react";
 import Link from "next/link";
 import { Html5Qrcode } from "html5-qrcode";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatTimestampIST } from "@/lib/format";
 import { CheckmarkDraw } from "./CheckmarkDraw";
 import { DecodeText } from "./DecodeText";
+import { IconSwap } from "./IconSwap";
 import type { OrganizerPermissionsView } from "./OrganizerDashboardClient";
 import { useToast } from "./ToastProvider";
 
@@ -67,6 +68,33 @@ export function ScannerClient({
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchBookingRow[]>([]);
   const [searching, setSearching] = useState(false);
+
+  // Phase 10 #2: Inline expandable Undo reason panel (replaces window.prompt)
+  const [undoTarget, setUndoTarget] = useState<{
+    id: string;
+    bookingCode: string;
+  } | null>(null);
+  const [undoReason, setUndoReason] = useState("");
+  const undoInputRef = useRef<HTMLInputElement | null>(null);
+  const undoTriggerRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  useEffect(() => {
+    if (!undoTarget) return;
+    window.setTimeout(() => undoInputRef.current?.focus(), 20);
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        const prevId = undoTarget?.id;
+        setUndoTarget(null);
+        setUndoReason("");
+        if (prevId) {
+          window.setTimeout(() => undoTriggerRefs.current[prevId]?.focus(), 0);
+        }
+      }
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [undoTarget]);
 
   const stopCamera = useCallback(async () => {
     const inst = scannerRef.current;
@@ -284,21 +312,39 @@ export function ScannerClient({
     }
   }
 
-  async function handleUndo(bookingId: string, bookingCode: string) {
-    const reason = window.prompt(
-      `Undo check-in for ${bookingCode}. Enter mandatory reason:`
-    );
-    if (!reason || reason.trim().length < 3) return;
+  function openUndoPanel(bookingId: string, bookingCode: string) {
+    if (undoTarget?.id === bookingId) {
+      setUndoTarget(null);
+      setUndoReason("");
+      return;
+    }
+    setUndoReason("");
+    setUndoTarget({ id: bookingId, bookingCode });
+  }
+
+  function closeUndoPanel(returnFocus = true) {
+    const prevId = undoTarget?.id;
+    setUndoTarget(null);
+    setUndoReason("");
+    if (returnFocus && prevId) {
+      window.setTimeout(() => undoTriggerRefs.current[prevId]?.focus(), 0);
+    }
+  }
+
+  async function submitUndo(bookingId: string, bookingCode: string) {
+    const trimmed = undoReason.trim();
+    if (trimmed.length < 3) return;
     setNetworkError(null);
     try {
       const res = await fetch("/api/organizer/checkin/undo", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bookingId, reason: reason.trim() }),
+        body: JSON.stringify({ bookingId, reason: trimmed }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         pushToast("info", `Check-in undone for ${bookingCode}.`);
+        closeUndoPanel(false);
         setResult({
           verdict: "YELLOW",
           code: "UNDONE",
@@ -429,7 +475,9 @@ export function ScannerClient({
       {result && (
         <section
           role="status"
-          className={`border-2 p-5 sm:p-6 ${verdictConfig[result.verdict].style}`}
+          className={`border-2 p-5 sm:p-6 ${verdictConfig[result.verdict].style} ${
+            result.verdict === "GREEN" ? "tb-pulse-confirm" : ""
+          }`}
         >
           <div className="flex items-start gap-3.5">
             {result.verdict === "GREEN" ? (
@@ -502,8 +550,12 @@ export function ScannerClient({
         </section>
       )}
 
-      {/* Camera scanner */}
-      <section className="border-t border-rule pt-5">
+      {/* Camera scanner (Phase 10 #6: dims ONLY camera/entry when verdict is locked) */}
+      <section
+        className={`border-t border-rule pt-5 transition-opacity duration-[var(--tb-dur-mid)] ${
+          result || networkError ? "tb-dim-locked" : "opacity-100"
+        }`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-fg">Camera QR Scanner</h2>
@@ -518,7 +570,7 @@ export function ScannerClient({
               type="button"
               disabled={!permissions.canWrite}
               onClick={startCamera}
-              className="min-h-[44px] rounded-[2px] bg-vermilion px-4 text-xs font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover disabled:cursor-not-allowed disabled:opacity-40"
+              className="min-h-[48px] w-full rounded-[2px] bg-vermilion px-4 text-xs font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
             >
               Start Camera
             </button>
@@ -575,9 +627,15 @@ export function ScannerClient({
           <button
             type="submit"
             disabled={!permissions.canWrite || submitting || !manualPayload.trim()}
-            className="min-h-[46px] border border-rule-strong bg-surface px-5 text-xs font-semibold uppercase tracking-[0.06em] text-fg hover:border-fg disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex min-h-[48px] items-center justify-center gap-2 border border-rule-strong bg-surface px-5 text-xs font-semibold uppercase tracking-[0.06em] text-fg hover:border-fg disabled:cursor-not-allowed disabled:opacity-40"
           >
-            Verify Code
+            <IconSwap
+              active={submitting}
+              className="h-4 w-4"
+              first={<ShieldCheck className="h-4 w-4" />}
+              second={<Loader2 className="h-4 w-4 animate-spin" />}
+            />
+            <span>Verify Code</span>
           </button>
         </form>
       </section>
@@ -599,16 +657,22 @@ export function ScannerClient({
             placeholder={
               permissions.canSeeUnmaskedEmails
                 ? "Name, email, or TB27-..."
-                : "Name or TB27-..."
+                : "TB27-, order/pay ID..."
             }
             className="min-h-[46px] flex-1 rounded-[2px] border border-rule-strong bg-bg px-3 text-sm text-fg placeholder:text-muted/70"
           />
           <button
             type="submit"
             disabled={searching}
-            className="min-h-[46px] border border-rule-strong bg-surface px-4 text-xs font-semibold uppercase tracking-[0.06em] text-fg hover:border-fg"
+            className="inline-flex min-h-[46px] items-center justify-center gap-2 border border-rule-strong bg-surface px-4 text-xs font-semibold uppercase tracking-[0.06em] text-fg hover:border-fg disabled:opacity-50"
           >
-            {searching ? "..." : "Search"}
+            <IconSwap
+              active={searching}
+              className="h-4 w-4"
+              first={<Search className="h-4 w-4" />}
+              second={<Loader2 className="h-4 w-4 animate-spin" />}
+            />
+            <span>Search</span>
           </button>
         </form>
 
@@ -650,9 +714,13 @@ export function ScannerClient({
                   )}
                   {row.checkedInAt && (
                     <button
+                      ref={(el) => {
+                        undoTriggerRefs.current[row.id] = el;
+                      }}
                       type="button"
+                      aria-expanded={undoTarget?.id === row.id}
                       disabled={!permissions.canWrite || submitting}
-                      onClick={() => handleUndo(row.id, row.bookingCode)}
+                      onClick={() => openUndoPanel(row.id, row.bookingCode)}
                       className="min-h-[44px] border border-status-bad bg-status-bad-bg px-3.5 text-xs font-semibold text-status-bad-text disabled:opacity-40"
                     >
                       Undo
@@ -663,6 +731,63 @@ export function ScannerClient({
             ))}
           </div>
         )}
+
+        <div
+          className="tb-expand mt-3"
+          data-open={undoTarget ? "true" : "false"}
+          aria-hidden={!undoTarget}
+        >
+          <div>
+            {undoTarget && (
+              <form
+                role="region"
+                aria-label={`Undo check-in for ${undoTarget.bookingCode}`}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void submitUndo(undoTarget.id, undoTarget.bookingCode);
+                }}
+                className="space-y-3 border-l-4 border-status-bad bg-surface p-4"
+              >
+                <p className="text-sm font-semibold text-fg">
+                  Undo check-in for{" "}
+                  <span className="font-mono text-accent-text">
+                    {undoTarget.bookingCode}
+                  </span>
+                </p>
+                <label className="block text-xs text-muted">
+                  Mandatory reason (min 3 characters)
+                  <input
+                    ref={undoInputRef}
+                    type="text"
+                    required
+                    minLength={3}
+                    maxLength={300}
+                    value={undoReason}
+                    onChange={(e) => setUndoReason(e.target.value)}
+                    placeholder="e.g. Scanned wrong ticket at Gate A"
+                    className="mt-1.5 block min-h-[46px] w-full rounded-[2px] border border-rule-strong bg-bg px-3 text-sm text-fg placeholder:text-muted/70"
+                  />
+                </label>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <button
+                    type="submit"
+                    disabled={undoReason.trim().length < 3}
+                    className="inline-flex min-h-[44px] items-center justify-center border border-status-bad bg-status-bad-bg px-4 text-xs font-semibold uppercase tracking-[0.05em] text-status-bad-text disabled:opacity-40"
+                  >
+                    Confirm Undo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => closeUndoPanel(true)}
+                    className="inline-flex min-h-[44px] items-center justify-center border border-rule-strong px-4 text-xs font-medium text-fg hover:border-fg"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
       </section>
     </div>
   );

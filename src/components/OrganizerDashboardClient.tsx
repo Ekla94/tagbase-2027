@@ -1,11 +1,21 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, GripVertical, RotateCcw } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ChevronDown,
+  GripVertical,
+  Loader2,
+  RefreshCw,
+  RotateCcw,
+} from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatINRFromPaise, formatTimestampIST } from "@/lib/format";
 import { CheckedInAvatars } from "./CheckedInAvatars";
+import { CopyButton } from "./CopyButton";
 import { DecodeText } from "./DecodeText";
+import { IconSwap } from "./IconSwap";
 import { OdometerNumber } from "./OdometerNumber";
 import { useToast } from "./ToastProvider";
 
@@ -134,7 +144,60 @@ export function OrganizerDashboardClient({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reconciling, setReconciling] = useState(false);
+  const [reconcilePulse, setReconcilePulse] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+
+  // Phase 10 #2: Inline expandable Undo reason panel (replaces window.prompt)
+  const [undoTarget, setUndoTarget] = useState<{
+    id: string;
+    bookingCode: string;
+  } | null>(null);
+  const [undoReason, setUndoReason] = useState("");
+  const undoInputRef = useRef<HTMLInputElement | null>(null);
+  const undoTriggerRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  // Phase 10 #2: Expandable offline backup plan panel
+  const [backupOpen, setBackupOpen] = useState(false);
+  const backupBtnRef = useRef<HTMLButtonElement | null>(null);
+  const backupPanelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = backupPanelRef.current;
+    if (!el) return;
+    if (backupOpen) el.removeAttribute("inert");
+    else el.setAttribute("inert", "");
+  }, [backupOpen]);
+
+  useEffect(() => {
+    if (!backupOpen) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setBackupOpen(false);
+        window.setTimeout(() => backupBtnRef.current?.focus(), 0);
+      }
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [backupOpen]);
+
+  useEffect(() => {
+    if (!undoTarget) return;
+    window.setTimeout(() => undoInputRef.current?.focus(), 20);
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        const prevId = undoTarget?.id;
+        setUndoTarget(null);
+        setUndoReason("");
+        if (prevId) {
+          window.setTimeout(() => undoTriggerRefs.current[prevId]?.focus(), 0);
+        }
+      }
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [undoTarget]);
 
   // Micro-interaction 4: Drag lift metric reordering + keyboard buttons + localStorage persistence
   const [metricOrder, setMetricOrder] = useState<MetricKey[]>(DEFAULT_METRIC_ORDER);
@@ -272,6 +335,7 @@ export function OrganizerDashboardClient({
   async function handleReconcile() {
     setNotice(null);
     setError(null);
+    setReconcilePulse(false);
     setReconciling(true);
     try {
       const res = await fetch("/api/organizer/reconcile", { method: "POST" });
@@ -284,6 +348,9 @@ export function OrganizerDashboardClient({
       }
       const msg = `Reconciled ${data.ordersChecked} orders · confirmed: ${data.confirmedCount} · refunds queued: ${data.refundQueuedCount} · refunds retried: ${data.refundsRetried} (${data.refundsProcessed} processed).`;
       setNotice(msg);
+      // Pulse ONLY after server confirms reconciliation
+      setReconcilePulse(true);
+      window.setTimeout(() => setReconcilePulse(false), 320);
       pushToast("success", "Reconciliation finished.");
       await fetchAll();
     } catch {
@@ -354,12 +421,28 @@ export function OrganizerDashboardClient({
     }
   }
 
-  async function handleUndoCheckIn(bookingId: string, bookingCode: string) {
-    const reason = window.prompt(
-      `Undo check-in for ${bookingCode}. Enter mandatory reason (min 3 chars):`
-    );
-    if (reason === null) return;
-    if (reason.trim().length < 3) {
+  function openUndoPanel(bookingId: string, bookingCode: string) {
+    if (undoTarget?.id === bookingId) {
+      setUndoTarget(null);
+      setUndoReason("");
+      return;
+    }
+    setUndoReason("");
+    setUndoTarget({ id: bookingId, bookingCode });
+  }
+
+  function closeUndoPanel(returnFocus = true) {
+    const prevId = undoTarget?.id;
+    setUndoTarget(null);
+    setUndoReason("");
+    if (returnFocus && prevId) {
+      window.setTimeout(() => undoTriggerRefs.current[prevId]?.focus(), 0);
+    }
+  }
+
+  async function submitUndoCheckIn(bookingId: string, bookingCode: string) {
+    const trimmed = undoReason.trim();
+    if (trimmed.length < 3) {
       setError("Undo cancelled: reason must be at least 3 characters.");
       return;
     }
@@ -371,7 +454,7 @@ export function OrganizerDashboardClient({
       const res = await fetch("/api/organizer/checkin/undo", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bookingId, reason: reason.trim() }),
+        body: JSON.stringify({ bookingId, reason: trimmed }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -382,6 +465,7 @@ export function OrganizerDashboardClient({
         const msg = `Check-in undone for ${bookingCode}.`;
         setNotice(msg);
         pushToast("info", msg);
+        closeUndoPanel(false);
       }
       await fetchAll();
     } catch {
@@ -479,24 +563,24 @@ export function OrganizerDashboardClient({
             </p>
           )}
         </div>
-        <div className="mt-2.5 flex items-center justify-end gap-0.5 border-t border-rule pt-1.5 text-muted">
+        <div className="mt-2.5 flex items-center justify-end gap-1 border-t border-rule pt-1.5 text-muted">
           <button
             type="button"
             onClick={() => moveMetric(key, -1)}
             disabled={idx === 0}
             aria-label={`Move ${label} left`}
-            className="inline-flex h-6 w-6 items-center justify-center hover:text-fg disabled:opacity-30"
+            className="inline-flex h-11 w-11 items-center justify-center transition-[color,opacity] duration-[var(--tb-dur-fast)] hover:text-fg disabled:opacity-30"
           >
-            <ArrowLeft className="h-3 w-3" />
+            <ArrowLeft className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
             onClick={() => moveMetric(key, 1)}
             disabled={idx === metricOrder.length - 1}
             aria-label={`Move ${label} right`}
-            className="inline-flex h-6 w-6 items-center justify-center hover:text-fg disabled:opacity-30"
+            className="inline-flex h-11 w-11 items-center justify-center transition-[color,opacity] duration-[var(--tb-dur-fast)] hover:text-fg disabled:opacity-30"
           >
-            <ArrowRight className="h-3 w-3" />
+            <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
@@ -545,7 +629,9 @@ export function OrganizerDashboardClient({
       {notice && (
         <div
           role="status"
-          className="border-l-4 border-status-ok bg-status-ok-bg px-4 py-2.5 text-sm text-status-ok-text"
+          className={`border-l-4 border-status-ok bg-status-ok-bg px-4 py-2.5 text-sm text-status-ok-text ${
+            reconcilePulse ? "tb-pulse-confirm" : ""
+          }`}
         >
           {notice}
         </div>
@@ -553,9 +639,16 @@ export function OrganizerDashboardClient({
       {error && (
         <div
           role="alert"
-          className="border-l-4 border-status-bad bg-status-bad-bg px-4 py-2.5 text-sm text-status-bad-text"
+          className="flex flex-wrap items-center justify-between gap-3 border-l-4 border-status-bad bg-status-bad-bg px-4 py-2.5 text-sm text-status-bad-text"
         >
-          {error}
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={fetchAll}
+            className="inline-flex min-h-[44px] items-center border border-status-bad px-3.5 text-xs font-semibold uppercase tracking-[0.06em] hover:bg-bg"
+          >
+            Retry
+          </button>
         </div>
       )}
 
@@ -566,9 +659,9 @@ export function OrganizerDashboardClient({
           <button
             type="button"
             onClick={() => saveMetricOrder(DEFAULT_METRIC_ORDER)}
-            className="inline-flex min-h-[36px] items-center gap-1 border border-rule px-2.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted hover:border-fg hover:text-fg"
+            className="inline-flex min-h-[44px] items-center gap-1.5 border border-rule px-3 font-mono text-[10px] uppercase tracking-[0.1em] text-muted transition-[border-color,color] duration-[var(--tb-dur-fast)] hover:border-fg hover:text-fg"
           >
-            <RotateCcw className="h-3 w-3" />
+            <RotateCcw className="h-3.5 w-3.5" />
             Reset
           </button>
         </div>
@@ -577,11 +670,11 @@ export function OrganizerDashboardClient({
         </div>
       </section>
 
-      {/* Actions bar */}
-      <section className="flex flex-wrap items-center gap-2 border-t border-b border-rule py-3.5">
+      {/* Actions bar (Hick's law: ONE primary vermilion action) */}
+      <section className="flex flex-col gap-2 border-t border-b border-rule py-3.5 sm:flex-row sm:flex-wrap sm:items-center">
         <Link
           href="/organizer/scan"
-          className="inline-flex min-h-[44px] items-center rounded-[2px] bg-vermilion px-4 text-xs font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover"
+          className="inline-flex min-h-[48px] w-full items-center justify-center rounded-[2px] bg-vermilion px-4 text-xs font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover sm:w-auto"
         >
           Open Gate Scanner
         </Link>
@@ -589,9 +682,19 @@ export function OrganizerDashboardClient({
           type="button"
           onClick={handleReconcile}
           disabled={!permissions.canWrite || reconciling}
-          className="inline-flex min-h-[44px] items-center border border-rule-strong bg-surface px-4 text-xs font-semibold uppercase tracking-[0.05em] text-fg hover:border-fg disabled:cursor-not-allowed disabled:opacity-40"
+          className={`inline-flex min-h-[44px] items-center justify-center gap-2 border border-rule-strong bg-surface px-4 text-xs font-semibold uppercase tracking-[0.05em] text-fg transition-[border-color,background-color] duration-[var(--tb-dur-fast)] hover:border-fg disabled:cursor-not-allowed disabled:opacity-40 ${
+            reconcilePulse ? "tb-pulse-confirm" : ""
+          }`}
         >
-          {reconciling ? "Reconciling..." : "Reconcile Pending Orders"}
+          <IconSwap
+            active={reconciling}
+            className="h-3.5 w-3.5"
+            first={<RefreshCw className="h-3.5 w-3.5" />}
+            second={<Loader2 className="h-3.5 w-3.5 animate-spin" />}
+          />
+          <span>
+            {reconciling ? "Reconciling..." : "Reconcile Pending Orders"}
+          </span>
         </button>
         {permissions.canExport ? (
           <a
@@ -627,7 +730,7 @@ export function OrganizerDashboardClient({
           placeholder={
             permissions.canSeeUnmaskedEmails
               ? "Search name, email, TB27-, order/pay ID..."
-              : "Search name, TB27-, order/pay ID..."
+              : "Search TB27-, order/pay ID..."
           }
           className="min-h-[44px] rounded-[2px] border border-rule-strong bg-bg px-3 text-sm text-fg placeholder:text-muted/70 focus:border-vermilion focus:outline-none"
         />
@@ -638,8 +741,12 @@ export function OrganizerDashboardClient({
           className="min-h-[44px] rounded-[2px] border border-rule-strong bg-bg px-3 text-sm text-fg"
         >
           <option value="">All booking statuses</option>
-          <option value="CONFIRMED">CONFIRMED</option>
-          <option value="PENDING">PENDING</option>
+          <option value="CONFIRMED">
+            CONFIRMED{metrics ? ` (${metrics.confirmedSeats})` : ""}
+          </option>
+          <option value="PENDING">
+            PENDING{metrics ? ` (${metrics.heldSeats})` : ""}
+          </option>
           <option value="EXPIRED">EXPIRED</option>
           <option value="CANCELLED">CANCELLED</option>
           <option value="FAILED">FAILED</option>
@@ -653,7 +760,9 @@ export function OrganizerDashboardClient({
           className="min-h-[44px] rounded-[2px] border border-rule-strong bg-bg px-3 text-sm text-fg"
         >
           <option value="">All check-in states</option>
-          <option value="yes">Checked in</option>
+          <option value="yes">
+            Checked in{metrics ? ` (${metrics.checkedInCount})` : ""}
+          </option>
           <option value="no">Not checked in</option>
         </select>
         <div className="flex flex-wrap items-center gap-4 text-xs font-medium text-fg">
@@ -664,7 +773,7 @@ export function OrganizerDashboardClient({
               onChange={(e) => setMismatchOnly(e.target.checked)}
               className="h-4 w-4 accent-vermilion"
             />
-            Mismatches
+            Mismatches{metrics ? ` (${metrics.mismatchCount})` : ""}
           </label>
           <label className="inline-flex min-h-[44px] items-center gap-2">
             <input
@@ -674,6 +783,9 @@ export function OrganizerDashboardClient({
               className="h-4 w-4 accent-vermilion"
             />
             Open refunds
+            {metrics
+              ? ` (${metrics.pendingRefundsCount + metrics.failedRefundsCount})`
+              : ""}
           </label>
         </div>
       </section>
@@ -695,7 +807,29 @@ export function OrganizerDashboardClient({
         </div>
 
         {loading ? (
-          <p className="py-6 text-sm text-muted">Loading bookings...</p>
+          <div aria-busy="true" aria-label="Loading bookings" className="divide-y divide-rule border-t border-b border-rule">
+            {[0, 1, 2, 3].map((idx) => (
+              <div key={idx} className="grid grid-cols-2 gap-4 py-4 md:grid-cols-6">
+                <div className="space-y-2">
+                  <div className="tb-skeleton h-4 w-24" />
+                  <div className="tb-skeleton h-3 w-16" />
+                </div>
+                <div className="space-y-2">
+                  <div className="tb-skeleton h-4 w-28" />
+                  <div className="tb-skeleton h-3 w-36" />
+                </div>
+                <div className="hidden tb-skeleton h-4 w-12 md:block" />
+                <div className="hidden space-y-2 md:block">
+                  <div className="tb-skeleton h-3 w-32" />
+                  <div className="tb-skeleton h-3 w-24" />
+                </div>
+                <div className="hidden tb-skeleton h-4 w-20 md:block" />
+                <div className="hidden justify-end md:flex">
+                  <div className="tb-skeleton h-10 w-20" />
+                </div>
+              </div>
+            ))}
+          </div>
         ) : bookings.length === 0 ? (
           <p className="border-b border-rule py-6 text-sm text-muted">
             No bookings match your filters.
@@ -731,9 +865,15 @@ export function OrganizerDashboardClient({
                         }`}
                       >
                         <td className="py-3 pr-3">
-                          <p className="font-mono font-semibold text-fg">
-                            <DecodeText text={b.bookingCode} />
-                          </p>
+                          <div className="flex items-center gap-1.5">
+                            <p className="font-mono font-semibold text-fg">
+                              <DecodeText text={b.bookingCode} />
+                            </p>
+                            <CopyButton
+                              value={b.bookingCode}
+                              label={`Copy booking ID ${b.bookingCode}`}
+                            />
+                          </div>
                           <span
                             className={`mt-1 inline-flex border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${
                               STATUS_BADGE[b.status] ?? STATUS_BADGE.EXPIRED
@@ -831,7 +971,7 @@ export function OrganizerDashboardClient({
                                   onClick={() =>
                                     handleRetryRefund(latestRefund.id)
                                   }
-                                  className="min-h-[32px] border border-status-warn px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-status-warn-text disabled:cursor-not-allowed disabled:opacity-40"
+                                  className="min-h-[44px] border border-status-warn px-3 py-1 font-mono text-[10px] font-semibold uppercase text-status-warn-text disabled:cursor-not-allowed disabled:opacity-40"
                                 >
                                   Retry Refund
                                 </button>
@@ -847,19 +987,23 @@ export function OrganizerDashboardClient({
                               type="button"
                               disabled={!permissions.canWrite || busyId === b.id}
                               onClick={() => handleManualCheckIn(b.id)}
-                              className="min-h-[36px] border border-status-ok bg-status-ok-bg px-3 text-[11px] font-semibold text-status-ok-text disabled:cursor-not-allowed disabled:opacity-40"
+                              className="min-h-[44px] border border-status-ok bg-status-ok-bg px-3.5 text-[11px] font-semibold text-status-ok-text disabled:cursor-not-allowed disabled:opacity-40"
                             >
                               Check In
                             </button>
                           )}
                           {b.checkedInAt && (
                             <button
+                              ref={(el) => {
+                                undoTriggerRefs.current[b.id] = el;
+                              }}
                               type="button"
+                              aria-expanded={undoTarget?.id === b.id}
                               disabled={!permissions.canWrite || busyId === b.id}
                               onClick={() =>
-                                handleUndoCheckIn(b.id, b.bookingCode)
+                                openUndoPanel(b.id, b.bookingCode)
                               }
-                              className="min-h-[36px] border border-status-bad bg-status-bad-bg px-3 text-[11px] font-semibold text-status-bad-text disabled:cursor-not-allowed disabled:opacity-40"
+                              className="min-h-[44px] border border-status-bad bg-status-bad-bg px-3.5 text-[11px] font-semibold text-status-bad-text disabled:cursor-not-allowed disabled:opacity-40"
                             >
                               Undo
                             </button>
@@ -940,7 +1084,7 @@ export function OrganizerDashboardClient({
                               !permissions.canWrite || busyId === latestRefund.id
                             }
                             onClick={() => handleRetryRefund(latestRefund.id)}
-                            className="min-h-[40px] border border-status-warn px-3 font-mono text-[10px] font-semibold uppercase text-status-warn-text disabled:opacity-40"
+                            className="min-h-[44px] border border-status-warn px-3.5 font-mono text-[10px] font-semibold uppercase text-status-warn-text disabled:opacity-40"
                           >
                             Retry Refund
                           </button>
@@ -950,17 +1094,21 @@ export function OrganizerDashboardClient({
                             type="button"
                             disabled={!permissions.canWrite || busyId === b.id}
                             onClick={() => handleManualCheckIn(b.id)}
-                            className="min-h-[40px] border border-status-ok bg-status-ok-bg px-3 font-semibold text-status-ok-text disabled:opacity-40"
+                            className="min-h-[44px] border border-status-ok bg-status-ok-bg px-3.5 font-semibold text-status-ok-text disabled:opacity-40"
                           >
                             Check In
                           </button>
                         )}
                         {b.checkedInAt && (
                           <button
+                            ref={(el) => {
+                              undoTriggerRefs.current[b.id] = el;
+                            }}
                             type="button"
+                            aria-expanded={undoTarget?.id === b.id}
                             disabled={!permissions.canWrite || busyId === b.id}
-                            onClick={() => handleUndoCheckIn(b.id, b.bookingCode)}
-                            className="min-h-[40px] border border-status-bad bg-status-bad-bg px-3 font-semibold text-status-bad-text disabled:opacity-40"
+                            onClick={() => openUndoPanel(b.id, b.bookingCode)}
+                            className="min-h-[44px] border border-status-bad bg-status-bad-bg px-3.5 font-semibold text-status-bad-text disabled:opacity-40"
                           >
                             Undo
                           </button>
@@ -975,6 +1123,67 @@ export function OrganizerDashboardClient({
             </div>
           </>
         )}
+
+        {/* Phase 10 #2: Inline expandable Undo reason panel (replaces window.prompt) */}
+        <div
+          className="tb-expand mt-4"
+          data-open={undoTarget ? "true" : "false"}
+          aria-hidden={!undoTarget}
+        >
+          <div>
+            {undoTarget && (
+              <form
+                role="region"
+                aria-label={`Undo check-in for ${undoTarget.bookingCode}`}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void submitUndoCheckIn(undoTarget.id, undoTarget.bookingCode);
+                }}
+                className="space-y-3 border-l-4 border-status-bad bg-surface p-4"
+              >
+                <p className="text-sm font-semibold text-fg">
+                  Undo check-in for{" "}
+                  <span className="font-mono text-accent-text">
+                    {undoTarget.bookingCode}
+                  </span>
+                </p>
+                <label className="block text-xs text-muted">
+                  Mandatory reason (min 3 characters)
+                  <input
+                    ref={undoInputRef}
+                    type="text"
+                    required
+                    minLength={3}
+                    maxLength={300}
+                    value={undoReason}
+                    onChange={(e) => setUndoReason(e.target.value)}
+                    placeholder="e.g. Scanned wrong ticket at Gate A"
+                    className="mt-1.5 block min-h-[46px] w-full rounded-[2px] border border-rule-strong bg-bg px-3 text-sm text-fg placeholder:text-muted/70"
+                  />
+                </label>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <button
+                    type="submit"
+                    disabled={busyId === undoTarget.id || undoReason.trim().length < 3}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 border border-status-bad bg-status-bad-bg px-4 text-xs font-semibold uppercase tracking-[0.05em] text-status-bad-text disabled:opacity-40"
+                  >
+                    {busyId === undoTarget.id && (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    )}
+                    <span>Confirm Undo</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => closeUndoPanel(true)}
+                    className="inline-flex min-h-[44px] items-center justify-center border border-rule-strong px-4 text-xs font-medium text-fg hover:border-fg"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
       </section>
 
       {/* Audit log */}
@@ -986,7 +1195,12 @@ export function OrganizerDashboardClient({
           </span>
         </h2>
         <div className="max-h-72 divide-y divide-rule overflow-y-auto border border-rule bg-surface text-xs">
-          {auditLogs.length === 0 ? (
+          {loading ? (
+            <div className="space-y-3 p-4">
+              <div className="tb-skeleton h-3 w-3/4" />
+              <div className="tb-skeleton h-3 w-2/3" />
+            </div>
+          ) : auditLogs.length === 0 ? (
             <p className="px-4 py-4 text-muted">No audit entries yet.</p>
           ) : (
             auditLogs.map((log) => (
@@ -1017,33 +1231,58 @@ export function OrganizerDashboardClient({
         </div>
       </section>
 
-      {/* Offline venue backup plan */}
-      <section className="border-l-4 border-rule-strong bg-surface p-5 text-sm text-fg">
-        <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-muted">
-          Backup Plan · Venue Internet Failure
-        </h2>
-        <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-xs leading-relaxed text-fg">
-          <li>
-            <strong>30 min before doors open:</strong> full organizer clicks{" "}
-            <strong>Export CSV</strong> and saves the confirmed list onto two
-            offline devices plus a printed copy (Booking ID, Seat, Name).
-          </li>
-          <li>
-            <strong>Hotspot failover:</strong> keep a second carrier SIM /
-            mobile hotspot ready at the gate.
-          </li>
-          <li>
-            <strong>If internet stays down:</strong> split the printed sheet
-            alphabetically (A–M / N–Z) across two desks, check physical ID
-            against Booking ID and Seat, and mark admitted entries with time and
-            volunteer initials.
-          </li>
-          <li>
-            <strong>When back online:</strong> record each offline admission via
-            manual search in <code>/organizer/scan</code> so the audit log and
-            headcount stay accurate.
-          </li>
-        </ol>
+      {/* Phase 10 #2: Expandable offline venue backup plan (hidden content is inert) */}
+      <section className="border-l-4 border-rule-strong bg-surface text-sm text-fg">
+        <button
+          ref={backupBtnRef}
+          type="button"
+          aria-expanded={backupOpen}
+          aria-controls="offline-backup-plan"
+          onClick={() => setBackupOpen((prev) => !prev)}
+          className="flex min-h-[48px] w-full items-center justify-between gap-3 px-5 py-3 text-left transition-[background-color] duration-[var(--tb-dur-fast)] hover:bg-bg/40"
+        >
+          <span className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-muted">
+            Backup Plan · Venue Internet Failure
+          </span>
+          <ChevronDown
+            aria-hidden="true"
+            className={`h-4 w-4 shrink-0 text-muted transition-transform duration-[var(--tb-dur-mid)] ${
+              backupOpen ? "rotate-180" : "rotate-0"
+            }`}
+          />
+        </button>
+        <div
+          ref={backupPanelRef}
+          id="offline-backup-plan"
+          aria-hidden={!backupOpen}
+          className="tb-expand"
+          data-open={backupOpen ? "true" : "false"}
+        >
+          <div>
+            <ol className="list-decimal space-y-1.5 border-t border-rule px-5 pb-5 pl-10 pt-3 text-xs leading-relaxed text-fg">
+              <li>
+                <strong>30 min before doors open:</strong> full organizer clicks{" "}
+                <strong>Export CSV</strong> and saves the confirmed list onto two
+                offline devices plus a printed copy (Booking ID, Seat, Name).
+              </li>
+              <li>
+                <strong>Hotspot failover:</strong> keep a second carrier SIM /
+                mobile hotspot ready at the gate.
+              </li>
+              <li>
+                <strong>If internet stays down:</strong> split the printed sheet
+                alphabetically (A–M / N–Z) across two desks, check physical ID
+                against Booking ID and Seat, and mark admitted entries with time and
+                volunteer initials.
+              </li>
+              <li>
+                <strong>When back online:</strong> record each offline admission via
+                manual search in <code>/organizer/scan</code> so the audit log and
+                headcount stay accurate.
+              </li>
+            </ol>
+          </div>
+        </div>
       </section>
     </div>
   );

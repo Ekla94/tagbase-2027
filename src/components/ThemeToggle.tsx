@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { IconSwap } from "./IconSwap";
 
 type Theme = "ink" | "paper";
 
@@ -60,13 +61,13 @@ export function ThemeToggle() {
       onClick={handleToggle}
       aria-label={`Switch to ${theme === "ink" ? "Paper" : "Ink"} theme`}
       title={`Switch to ${theme === "ink" ? "Paper (light)" : "Ink (dark)"} theme`}
-      className="inline-flex min-h-[44px] items-center gap-2 border border-rule-strong px-2.5 font-mono text-[11px] font-medium uppercase tracking-[0.1em] text-fg transition-colors hover:border-fg hover:bg-surface"
+      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 border border-rule-strong px-2.5 font-mono text-[11px] font-medium uppercase tracking-[0.1em] text-fg transition-[border-color,background-color] duration-[var(--tb-dur-fast)] hover:border-fg hover:bg-surface sm:min-w-[92px]"
     >
-      <span
-        aria-hidden="true"
-        className={`inline-block h-3 w-3 border border-fg ${
-          theme === "ink" ? "bg-paper" : "bg-ink"
-        }`}
+      <IconSwap
+        active={theme === "paper"}
+        className="h-3.5 w-3.5"
+        first={<span className="inline-block h-3 w-3 border border-fg bg-paper" />}
+        second={<span className="inline-block h-3 w-3 border border-fg bg-ink" />}
       />
       <span className="hidden sm:inline">
         {theme === "ink" ? "Paper" : "Ink"}
