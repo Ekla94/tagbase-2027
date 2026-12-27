@@ -1,8 +1,10 @@
 "use client";
 
+import { ArrowRight, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { IconSwap } from "./IconSwap";
 import { useToast } from "./ToastProvider";
 
 export function ReserveButton({
@@ -17,6 +19,7 @@ export function ReserveButton({
   const router = useRouter();
   const { pushToast } = useToast();
   const [loading, setLoading] = useState(false);
+  const [confirmedPulse, setConfirmedPulse] = useState(false);
   const [error, setError] = useState<{ code?: string; message: string } | null>(
     null
   );
@@ -33,6 +36,8 @@ export function ReserveButton({
         pushToast("error", msg);
         return;
       }
+      // Pulse ONLY after server confirms the hold!
+      setConfirmedPulse(true);
       pushToast(
         "success",
         data.reused
@@ -55,13 +60,25 @@ export function ReserveButton({
         type="button"
         onClick={handleReserve}
         disabled={disabled || loading}
-        className={`flex min-h-[48px] w-full items-center justify-center rounded-[2px] bg-vermilion px-4 py-3 text-sm font-bold uppercase tracking-[0.06em] text-vermilion-ink transition-colors hover:bg-vermilion-hover disabled:cursor-not-allowed disabled:bg-ticket-rule disabled:text-ticket-muted ${className}`}
+        className={`flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[2px] bg-vermilion px-4 py-3 text-sm font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover disabled:cursor-not-allowed disabled:bg-ticket-rule disabled:text-ticket-muted ${
+          confirmedPulse ? "tb-pulse-confirm" : ""
+        } ${className}`}
       >
-        {loading
-          ? "Reserving..."
-          : disabled && disabledLabel
-            ? disabledLabel
-            : "Reserve Seat"}
+        <span>
+          {loading
+            ? "Reserving..."
+            : disabled && disabledLabel
+              ? disabledLabel
+              : "Reserve Seat"}
+        </span>
+        {!(disabled && !loading) && (
+          <IconSwap
+            active={loading}
+            className="h-4 w-4"
+            first={<ArrowRight className="h-4 w-4" />}
+            second={<Loader2 className="h-4 w-4 animate-spin" />}
+          />
+        )}
       </button>
       {error && (
         <div
@@ -78,7 +95,7 @@ export function ReserveButton({
           {error.code === "ALREADY_CONFIRMED" && (
             <Link
               href="/tickets"
-              className="mt-1 inline-block font-semibold underline"
+              className="mt-1 inline-flex min-h-[44px] items-center font-semibold underline"
             >
               Go to My Tickets
             </Link>

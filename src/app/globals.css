@@ -47,6 +47,12 @@
 :root,
 html[data-theme="ink"] {
   color-scheme: dark;
+  /* Phase 10 shared motion tokens */
+  --tb-dur-fast: 140ms;
+  --tb-dur-mid: 240ms;
+  --tb-dur-slow: 360ms;
+  --tb-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
   --tb-bg: #12100e;
   --tb-surface: #1c1916;
   --tb-rule: #322c26;
@@ -228,7 +234,8 @@ html[data-theme="paper"] :focus-visible {
 /* Phase 9B: Subtle pressed state on primary vermilion buttons */
 button.bg-vermilion,
 a.bg-vermilion {
-  transition: background-color 150ms ease, transform 80ms ease;
+  transition: background-color var(--tb-dur-fast) var(--tb-ease),
+    transform 80ms var(--tb-ease);
 }
 
 button.bg-vermilion:not(:disabled):active,
@@ -236,11 +243,79 @@ a.bg-vermilion:active {
   transform: translateY(1px) scale(0.99);
 }
 
-/* Phase 9B: Short staggered Home entrance (base state stays fully visible if JS or animation fails) */
-@keyframes tb-rise {
+/* Phase 10 #1: Pulse to confirm (single crisp 220ms ring + slight scale, zero glow/blur) */
+@keyframes tb-confirm-pulse {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 var(--tb-ok);
+  }
+  45% {
+    transform: scale(1.015);
+    box-shadow: 0 0 0 4px var(--tb-ok);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.tb-pulse-confirm {
+  animation: tb-confirm-pulse 220ms var(--tb-ease) 1;
+}
+
+/* Phase 10 #2: Smooth expandable disclosure panels (grid-template-rows + opacity) */
+.tb-expand {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--tb-dur-mid) var(--tb-ease),
+    opacity var(--tb-dur-fast) var(--tb-ease);
+}
+
+.tb-expand[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.tb-expand > * {
+  overflow: hidden;
+}
+
+/* Phase 10 #3: Icon crossfade with subtle blur (160ms, zero layout shift) */
+.tb-icon-swap {
+  transition: opacity 160ms var(--tb-ease), transform 160ms var(--tb-ease),
+    filter 160ms var(--tb-ease);
+}
+
+.tb-icon-swap-visible {
+  opacity: 1;
+  transform: scale(1);
+  filter: blur(0);
+}
+
+.tb-icon-swap-hidden {
+  opacity: 0;
+  transform: scale(0.8);
+  filter: blur(2px);
+}
+
+/* Phase 10 #5: Mask reveal for Home eyebrow, headline & ticket (once, visible by default!) */
+@keyframes tb-mask-reveal {
+  from {
+    clip-path: inset(0 0 100% 0);
+    transform: translateY(10px);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+    transform: translateY(0);
+  }
+}
+
+/* Phase 10 #10: Subtle page fade-in (140ms, backwards fill so content stays visible) */
+@keyframes tb-page-fade {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -249,13 +324,43 @@ a.bg-vermilion:active {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .tb-enter-eyebrow {
+    animation: tb-mask-reveal var(--tb-dur-mid) var(--tb-ease) backwards;
+  }
+
   .tb-enter-headline {
-    animation: tb-rise 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation: tb-mask-reveal var(--tb-dur-slow) var(--tb-ease) 60ms backwards;
   }
 
   .tb-enter-ticket {
-    animation: tb-rise 300ms cubic-bezier(0.22, 1, 0.36, 1) 80ms backwards;
+    animation: tb-mask-reveal var(--tb-dur-slow) var(--tb-ease) 140ms backwards;
   }
+
+  .tb-page-enter {
+    animation: tb-page-fade var(--tb-dur-fast) var(--tb-ease) backwards;
+  }
+}
+
+/* Phase 10 #9: Loading skeleton shimmer-free crisp flat pulse (no gradients/glows) */
+@keyframes tb-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+.tb-skeleton {
+  background-color: var(--tb-rule);
+  animation: tb-skeleton-pulse 1.1s ease-in-out infinite;
+}
+
+/* Focus staging helpers */
+.tb-dim-locked {
+  opacity: 0.5;
+  transition: opacity var(--tb-dur-mid) var(--tb-ease);
 }
 
 /* Reduced motion: every transition & animation is instant */
@@ -275,8 +380,16 @@ a.bg-vermilion:active {
     stroke-dashoffset: 0 !important;
     animation: none !important;
   }
+  .tb-icon-swap {
+    filter: none !important;
+    transform: none !important;
+  }
   button.bg-vermilion:not(:disabled):active,
   a.bg-vermilion:active {
     transform: none !important;
+  }
+  .tb-skeleton {
+    animation: none !important;
+    opacity: 0.6;
   }
 }

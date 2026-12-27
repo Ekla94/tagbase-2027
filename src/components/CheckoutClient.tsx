@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowRight, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Script from "next/script";
@@ -7,7 +8,9 @@ import { useEffect, useMemo, useState } from "react";
 import { EVENT_NAME, TICKET_PRICE_PAISE } from "@/lib/constants";
 import { formatINRFromPaise } from "@/lib/format";
 import { CheckmarkDraw } from "./CheckmarkDraw";
+import { CopyButton } from "./CopyButton";
 import { DecodeText } from "./DecodeText";
+import { IconSwap } from "./IconSwap";
 import { OdometerNumber } from "./OdometerNumber";
 import { TicketStub } from "./TicketStub";
 import { useToast } from "./ToastProvider";
@@ -58,6 +61,7 @@ export function CheckoutClient({
   const [busy, setBusy] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [confirmPulse, setConfirmPulse] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -178,6 +182,7 @@ export function CheckoutClient({
                 status: verifyData.bookingStatus ?? "CONFIRMED",
                 hasTicket: true,
               }));
+              setConfirmPulse(true);
               setMessage(
                 verifyData.message ?? "Payment verified and confirmed."
               );
@@ -268,30 +273,42 @@ export function CheckoutClient({
 
   const stubContent =
     effectiveStatus === "PENDING" ? (
-      <div className="space-y-2.5">
+      <div className="space-y-4">
         <button
           type="button"
           onClick={handlePay}
           disabled={busy || verifying || !sdkReady}
-          className="flex min-h-[48px] w-full items-center justify-center rounded-[2px] bg-vermilion px-4 py-3 text-sm font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover disabled:cursor-not-allowed disabled:bg-ticket-rule disabled:text-ticket-muted"
+          className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[2px] bg-vermilion px-4 py-3 text-sm font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover disabled:cursor-not-allowed disabled:bg-ticket-rule disabled:text-ticket-muted"
         >
-          {verifying
-            ? "Verifying..."
-            : busy
-              ? "Opening..."
-              : `Pay ${priceLabel}`}
+          <span>
+            {verifying
+              ? "Verifying..."
+              : busy
+                ? "Opening..."
+                : `Pay ${priceLabel}`}
+          </span>
+          <IconSwap
+            active={busy || verifying}
+            className="h-4 w-4"
+            first={<ArrowRight className="h-4 w-4" />}
+            second={<Loader2 className="h-4 w-4 animate-spin" />}
+          />
         </button>
-        <button
-          type="button"
-          onClick={handleCancel}
-          disabled={cancelling || busy || verifying}
-          className="flex min-h-[44px] w-full items-center justify-center border border-ticket-fg px-3 py-2 text-xs font-semibold uppercase tracking-[0.06em] text-ticket-fg hover:bg-ticket disabled:opacity-50"
-        >
-          {cancelling ? "Cancelling..." : "Cancel Hold"}
-        </button>
+        {/* Phase 10 #7: Cancel clearly separated from primary Pay button */}
+        <div className="border-t border-ticket-rule pt-3">
+          <button
+            type="button"
+            onClick={handleCancel}
+            disabled={cancelling || busy || verifying}
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 border border-ticket-rule px-3 py-2 text-xs font-semibold uppercase tracking-[0.06em] text-ticket-muted transition-[border-color,color] duration-[var(--tb-dur-fast)] hover:border-ticket-fg hover:text-ticket-fg disabled:opacity-50"
+          >
+            {cancelling && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            <span>{cancelling ? "Cancelling..." : "Cancel Hold"}</span>
+          </button>
+        </div>
       </div>
     ) : effectiveStatus === "CONFIRMED" ? (
-      <div className="space-y-3 text-center">
+      <div className={`space-y-3 text-center ${confirmPulse ? "tb-pulse-confirm" : ""}`}>
         <div className="flex justify-center text-status-ok">
           <CheckmarkDraw className="h-9 w-9" />
         </div>
@@ -317,7 +334,7 @@ export function CheckoutClient({
               ? "/tickets"
               : "/"
           }
-          className="flex min-h-[44px] w-full items-center justify-center rounded-[2px] bg-vermilion px-4 py-2.5 text-xs font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover"
+          className="flex min-h-[48px] w-full items-center justify-center rounded-[2px] bg-vermilion px-4 py-2.5 text-xs font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover"
         >
           {effectiveStatus === "REFUND_REQUIRED" ||
           effectiveStatus === "REFUNDED"
@@ -340,8 +357,12 @@ export function CheckoutClient({
           <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
             Checkout · Razorpay Test Mode
           </p>
-          <h1 className="mt-1 font-poster text-4xl uppercase leading-[0.9] text-fg sm:text-5xl">
+          <h1 className="mt-1 flex items-center gap-3 font-poster text-4xl uppercase leading-[0.9] text-fg sm:text-5xl">
             <DecodeText text={booking.bookingCode} />
+            <CopyButton
+              value={booking.bookingCode}
+              label={`Copy booking ID ${booking.bookingCode}`}
+            />
           </h1>
         </div>
         <span
