@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import type { LiveSeatCounts } from "@/lib/reservations";
+import { OdometerNumber } from "./OdometerNumber";
+import { SeatMatrix } from "./SeatMatrix";
 
 export function LiveSeatCountsView({
   initialCounts,
@@ -9,7 +11,7 @@ export function LiveSeatCountsView({
   initialCounts: LiveSeatCounts;
 }) {
   const [counts, setCounts] = useState<LiveSeatCounts>(initialCounts);
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [isLive, setIsLive] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -21,10 +23,10 @@ export function LiveSeatCountsView({
         const data = await res.json();
         if (active && data?.event?.counts) {
           setCounts(data.event.counts);
-          setLastUpdated(new Date());
+          setIsLive(true);
         }
       } catch {
-        // keep last known counts on transient network blip
+        // Keep last known counts on transient blip
       }
     }
 
@@ -43,52 +45,57 @@ export function LiveSeatCountsView({
   const allHeld = !soldOut && counts.available === 0 && counts.held > 0;
 
   return (
-    <section aria-label="Live seat availability" className="mt-5 space-y-3">
-      <div className="grid grid-cols-3 gap-3 text-center">
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 sm:p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
-            Available
+    <section aria-label="Live seat availability" className="space-y-5">
+      <div className="border-b border-rule pb-4">
+        <div className="flex items-center justify-between pb-2.5">
+          <p className="font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted sm:text-[11px]">
+            Live Seat Count
           </p>
-          <p className="mt-1 text-2xl font-bold text-emerald-900 sm:text-3xl">
-            {counts.available}
-          </p>
-        </div>
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 sm:p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">
-            Held
-          </p>
-          <p className="mt-1 text-2xl font-bold text-amber-900 sm:text-3xl">
-            {counts.held}
+          <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted sm:text-[11px]">
+            {isLive ? "Live · 5s" : "Every 5s"}
           </p>
         </div>
-        <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 sm:p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-indigo-700">
-            Confirmed
-          </p>
-          <p className="mt-1 text-2xl font-bold text-indigo-900 sm:text-3xl">
-            {counts.confirmed}
-          </p>
-        </div>
+
+        <dl className="grid grid-cols-3 gap-3">
+          <div>
+            <dt className="text-xs font-medium text-muted">Available</dt>
+            <dd className="mt-1 font-mono text-3xl font-semibold leading-none text-status-ok-text sm:text-4xl">
+              <OdometerNumber value={counts.available} />
+            </dd>
+          </div>
+          <div className="border-l border-rule pl-3">
+            <dt className="text-xs font-medium text-muted">Held</dt>
+            <dd className="mt-1 font-mono text-3xl font-semibold leading-none text-status-warn-text sm:text-4xl">
+              <OdometerNumber value={counts.held} />
+            </dd>
+          </div>
+          <div className="border-l border-rule pl-3">
+            <dt className="text-xs font-medium text-muted">Confirmed</dt>
+            <dd className="mt-1 font-mono text-3xl font-semibold leading-none text-fg sm:text-4xl">
+              <OdometerNumber value={counts.confirmed} />
+            </dd>
+          </div>
+        </dl>
       </div>
 
       {soldOut && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-medium text-red-800">
-          Sold out — all {counts.total} seats have been confirmed.
+        <div className="border-l-4 border-status-bad bg-status-bad-bg px-4 py-3 text-sm font-medium text-status-bad-text">
+          Sold out — all {counts.total} seats are confirmed.
         </div>
       )}
       {allHeld && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-900">
-          All remaining seats are currently held by other attendees. Check back in
-          a moment in case a 5-minute hold expires.
+        <div className="border-l-4 border-status-warn bg-status-warn-bg px-4 py-3 text-sm font-medium text-status-warn-text">
+          All remaining seats are held. Check back shortly if a 5-minute hold
+          expires.
         </div>
       )}
 
-      <p className="flex items-center justify-between text-xs text-slate-500">
-        <span>
-          Total capacity: {counts.total} seats · auto-refreshes every 5s
-        </span>
-        {lastUpdated && <span>Live</span>}
-      </p>
+      <SeatMatrix
+        total={counts.total}
+        confirmed={counts.confirmed}
+        held={counts.held}
+        available={counts.available}
+      />
     </section>
   );
 }

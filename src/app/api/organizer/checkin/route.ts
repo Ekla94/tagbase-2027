@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireOrganizerWrite } from "@/lib/auth";
 import { checkInByQrPayload, checkInManually } from "@/lib/checkin";
+import { verifySameOrigin } from "@/lib/csrf";
 import { parseJsonBody } from "@/lib/validation";
 
 const checkinSchema = z.discriminatedUnion("mode", [
@@ -17,6 +18,9 @@ const checkinSchema = z.discriminatedUnion("mode", [
 ]);
 
 export async function POST(req: Request) {
+  const originCheck = verifySameOrigin(req);
+  if (!originCheck.ok) return originCheck.response;
+
   const auth = await requireOrganizerWrite();
   if (!auth.ok) return auth.response;
 

@@ -29,11 +29,29 @@ export interface AuthenticatedUser {
   role: Role;
 }
 
+const USE_SECURE_COOKIES =
+  (process.env.NEXTAUTH_URL ?? "").startsWith("https://") ||
+  process.env.VERCEL === "1";
+
 export const authOptions: NextAuthOptions = {
   secret: getAuthSecret(),
+  useSecureCookies: USE_SECURE_COOKIES,
   session: {
     strategy: "jwt",
     maxAge: 60 * 60 * 24, // 24 hours
+  },
+  cookies: {
+    sessionToken: {
+      name: USE_SECURE_COOKIES
+        ? "__Secure-next-auth.session-token"
+        : "next-auth.session-token",
+      options: {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        secure: USE_SECURE_COOKIES,
+      },
+    },
   },
   pages: {
     signIn: "/login",

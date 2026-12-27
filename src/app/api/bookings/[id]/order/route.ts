@@ -1,6 +1,7 @@
 import { Role } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { requireApiAuth } from "@/lib/auth";
+import { verifySameOrigin } from "@/lib/csrf";
 import { getPublicRazorpayKeyId } from "@/lib/env";
 import { ensureOrderForBooking } from "@/lib/payments";
 import { RATE_LIMIT_RULES, checkRateLimit } from "@/lib/rate-limit";
@@ -8,9 +9,12 @@ import { RATE_LIMIT_RULES, checkRateLimit } from "@/lib/rate-limit";
 export const dynamic = "force-dynamic";
 
 export async function POST(
-  _req: Request,
+  req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  const originCheck = verifySameOrigin(req);
+  if (!originCheck.ok) return originCheck.response;
+
   const auth = await requireApiAuth();
   if (!auth.ok) return auth.response;
 

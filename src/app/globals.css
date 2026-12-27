@@ -1,10 +1,282 @@
 @import "tailwindcss";
 
-:root {
-  color-scheme: light;
+@theme inline {
+  /* Semantic tokens mapped to CSS variables for Ink (default) & Paper themes */
+  --color-bg: var(--tb-bg);
+  --color-surface: var(--tb-surface);
+  --color-rule: var(--tb-rule);
+  --color-rule-strong: var(--tb-rule-strong);
+  --color-fg: var(--tb-fg);
+  --color-muted: var(--tb-muted);
+
+  /* Ticket stub surfaces invert cleanly per theme while QR always sits on pure #FFFFFF */
+  --color-ticket: var(--tb-ticket-bg);
+  --color-ticket-dim: var(--tb-ticket-dim);
+  --color-ticket-fg: var(--tb-ticket-fg);
+  --color-ticket-muted: var(--tb-ticket-muted);
+  --color-ticket-rule: var(--tb-ticket-rule);
+
+  /* Single brand accent */
+  --color-vermilion: #ff4d1f;
+  --color-vermilion-hover: #e54217;
+  --color-vermilion-ink: #12100e;
+  --color-accent-text: var(--tb-accent-text);
+
+  /* Status tokens — reserved strictly for status & verdicts */
+  --color-status-ok: var(--tb-ok);
+  --color-status-ok-text: var(--tb-ok-text);
+  --color-status-ok-bg: var(--tb-ok-bg);
+  --color-status-warn: var(--tb-warn);
+  --color-status-warn-text: var(--tb-warn-text);
+  --color-status-warn-bg: var(--tb-warn-bg);
+  --color-status-bad: var(--tb-bad);
+  --color-status-bad-text: var(--tb-bad-text);
+  --color-status-bad-bg: var(--tb-bad-bg);
+
+  /* Fixed literal aliases kept for backwards clarity */
+  --color-ink: #12100e;
+  --color-paper: #f2ebdd;
+
+  /* Self-hosted typography */
+  --font-poster: "Anton", Impact, "Arial Narrow", sans-serif;
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
+/* Default theme: Warm Ink */
+:root,
+html[data-theme="ink"] {
+  color-scheme: dark;
+  --tb-bg: #12100e;
+  --tb-surface: #1c1916;
+  --tb-rule: #322c26;
+  --tb-rule-strong: #4a4239;
+  --tb-fg: #f2ebdd;
+  --tb-muted: #a89f91;
+
+  --tb-ticket-bg: #f2ebdd;
+  --tb-ticket-dim: #e5dcc9;
+  --tb-ticket-fg: #12100e;
+  --tb-ticket-muted: #554d42;
+  --tb-ticket-rule: #bfb199;
+
+  /* On ink, vermilion is legible for accents; use dark ink on vermilion buttons */
+  --tb-accent-text: #ff7a57;
+
+  --tb-ok: #2fb168;
+  --tb-ok-text: #73e4a4;
+  --tb-ok-bg: #13261b;
+  --tb-warn: #e2a829;
+  --tb-warn-text: #f5cd70;
+  --tb-warn-bg: #2a200d;
+  --tb-bad: #e5484d;
+  --tb-bad-text: #ff9494;
+  --tb-bad-bg: #2b1415;
+}
+
+/* Alternate theme: Printed Paper */
+html[data-theme="paper"] {
+  color-scheme: light;
+  --tb-bg: #f2ebdd;
+  --tb-surface: #e6dcc8;
+  --tb-rule: #c5b79f;
+  --tb-rule-strong: #8f826e;
+  --tb-fg: #12100e;
+  --tb-muted: #50483d;
+
+  /* Dark stock printed ticket stub pops crisply on paper background */
+  --tb-ticket-bg: #1c1916;
+  --tb-ticket-dim: #26221e;
+  --tb-ticket-fg: #f2ebdd;
+  --tb-ticket-muted: #b8aea0;
+  --tb-ticket-rule: #4a4239;
+
+  /* Never use vermilion for small text on paper — use dark ink/rust AA (>6.5:1) */
+  --tb-accent-text: #9c2a0b;
+
+  --tb-ok: #1b7d46;
+  --tb-ok-text: #125831;
+  --tb-ok-bg: #d9eee1;
+  --tb-warn: #b0780e;
+  --tb-warn-text: #6b4604;
+  --tb-warn-bg: #f7ebca;
+  --tb-bad: #c02f35;
+  --tb-bad-text: #8c1a1f;
+  --tb-bad-bg: #f7dcdd;
+}
+
+html,
 body {
-  background-color: #f8fafc;
-  color: #0f172a;
+  background-color: var(--tb-bg);
+  color: var(--tb-fg);
+  font-family: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  overflow-x: clip;
+}
+
+:focus-visible {
+  outline: 2px solid #ff4d1f;
+  outline-offset: 2px;
+}
+
+html[data-theme="paper"] :focus-visible {
+  outline: 2px solid #12100e;
+  outline-offset: 2px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Ticket semicircular perforation notches match the surrounding page background */
+.ticket-notch {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background-color: var(--tb-bg);
+  pointer-events: none;
+}
+
+.ticket-notch-surface {
+  background-color: var(--tb-surface);
+}
+
+/* Micro-interaction 1: Circular View Transitions wipe from theme toggle button */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+  animation: tb-theme-wipe 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes tb-theme-wipe {
+  from {
+    clip-path: circle(0px at var(--tb-wipe-x, 90%) var(--tb-wipe-y, 32px));
+  }
+  to {
+    clip-path: circle(150vmax at var(--tb-wipe-x, 90%) var(--tb-wipe-y, 32px));
+  }
+}
+
+/* Micro-interaction 2: Odometer rolling digits */
+.tb-odo-reel {
+  display: flex;
+  flex-direction: column;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+/* Micro-interaction 7: Checkmark stroke draw (260ms) */
+.tb-check-path {
+  stroke-dasharray: 28;
+  stroke-dashoffset: 28;
+  animation: tb-check-draw 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes tb-check-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Micro-interaction 9: Smooth collapse for dismissed toasts, cancelled/expired items, filtered rows */
+.tb-collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+
+.tb-collapse[data-collapsed="true"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tb-collapse > * {
+  overflow: hidden;
+}
+
+/* Toast entry */
+@keyframes tb-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tb-toast-in {
+  animation: tb-toast-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Drag lift offset edge (zero blur/glow) */
+.tb-drag-lifted {
+  transform: translate(-3px, -4px);
+  box-shadow: 5px 5px 0 var(--tb-fg);
+  z-index: 20;
+}
+
+/* Phase 9B: Subtle pressed state on primary vermilion buttons */
+button.bg-vermilion,
+a.bg-vermilion {
+  transition: background-color 150ms ease, transform 80ms ease;
+}
+
+button.bg-vermilion:not(:disabled):active,
+a.bg-vermilion:active {
+  transform: translateY(1px) scale(0.99);
+}
+
+/* Phase 9B: Short staggered Home entrance (base state stays fully visible if JS or animation fails) */
+@keyframes tb-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tb-enter-headline {
+    animation: tb-rise 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+
+  .tb-enter-ticket {
+    animation: tb-rise 300ms cubic-bezier(0.22, 1, 0.36, 1) 80ms backwards;
+  }
+}
+
+/* Reduced motion: every transition & animation is instant */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  ::view-transition-new(root) {
+    animation: none !important;
+  }
+  .tb-check-path {
+    stroke-dashoffset: 0 !important;
+    animation: none !important;
+  }
+  button.bg-vermilion:not(:disabled):active,
+  a.bg-vermilion:active {
+    transform: none !important;
+  }
 }

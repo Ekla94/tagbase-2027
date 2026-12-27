@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireOrganizerRead } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { formatNameForViewer } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,9 @@ export async function GET() {
         reason: l.reason,
         metadata: l.metadata,
         createdAt: l.createdAt.toISOString(),
-        actorName: l.actor?.name ?? "System",
+        actorName: l.actor?.name
+          ? formatNameForViewer(l.actor.name, auth.user.role)
+          : "System",
         actorRole: l.actor?.role ?? null,
         bookingCode: l.booking?.bookingCode ?? null,
       })),

@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import {
   canSeeUnmaskedEmails,
   formatEmailForViewer,
+  formatNameForViewer,
 } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
@@ -45,14 +46,14 @@ export async function GET(req: Request) {
   }
 
   if (q) {
-    // SECURITY: DEMO_ORGANIZER cannot search by raw email (prevents email discovery oracle!).
+    // SECURITY: DEMO_ORGANIZER cannot search by raw email or name (prevents PII discovery oracle!).
     const orFilters: Prisma.BookingWhereInput[] = [
       { bookingCode: { contains: q, mode: "insensitive" } },
       { razorpayOrderId: { contains: q, mode: "insensitive" } },
-      { user: { name: { contains: q, mode: "insensitive" } } },
       { payments: { some: { razorpayPaymentId: { contains: q, mode: "insensitive" } } } },
     ];
     if (allowEmailSearch) {
+      orFilters.push({ user: { name: { contains: q, mode: "insensitive" } } });
       orFilters.push({ user: { email: { contains: q, mode: "insensitive" } } });
     }
     where.OR = orFilters;
@@ -106,10 +107,12 @@ export async function GET(req: Request) {
     razorpayOrderId: b.razorpayOrderId,
     holdExpiresAt: b.holdExpiresAt.toISOString(),
     checkedInAt: b.checkedInAt?.toISOString() ?? null,
-    checkedInByName: b.checkedInBy?.name ?? null,
+    checkedInByName: b.checkedInBy?.name
+      ? formatNameForViewer(b.checkedInBy.name, auth.user.role)
+      : null,
     createdAt: b.createdAt.toISOString(),
     attendee: {
-      name: b.user.name,
+      name: formatNameForViewer(b.user.name, auth.user.role),
       email: formatEmailForViewer(b.user.email, auth.user.role),
     },
     hasMismatch: b.payments.some((p) => Boolean(p.mismatchReason)),

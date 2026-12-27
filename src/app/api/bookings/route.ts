@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireApiAuth } from "@/lib/auth";
 import { EVENT_SLUG } from "@/lib/constants";
+import { verifySameOrigin } from "@/lib/csrf";
 import { canReserveSeat } from "@/lib/permissions";
 import {
   RATE_LIMIT_RULES,
@@ -22,6 +23,9 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const originCheck = verifySameOrigin(req);
+  if (!originCheck.ok) return originCheck.response;
+
   const auth = await requireApiAuth();
   if (!auth.ok) return auth.response;
 

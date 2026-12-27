@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
 import { requireOrganizerWrite } from "@/lib/auth";
+import { verifySameOrigin } from "@/lib/csrf";
 import { processRefundById } from "@/lib/payments";
 
 export async function POST(
-  _req: Request,
+  req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  const originCheck = verifySameOrigin(req);
+  if (!originCheck.ok) return originCheck.response;
+
   const auth = await requireOrganizerWrite();
   if (!auth.ok) return auth.response;
 

@@ -17,17 +17,19 @@ export default async function OrganizerScanPage() {
 
   if (!canViewOrganizerDashboard(user.role)) {
     return (
-      <main className="mx-auto max-w-xl px-4 py-16 text-center">
-        <div className="rounded-2xl border border-red-200 bg-white p-8 shadow-sm">
-          <h1 className="text-2xl font-bold text-red-700">403 — Forbidden</h1>
-          <p className="mt-3 text-sm text-slate-600">
-            Organizer access is required to use the venue gate scanner.
+      <main className="mx-auto max-w-xl px-4 py-16">
+        <div className="border-l-4 border-status-bad bg-surface p-6 sm:p-8">
+          <p className="font-mono text-xs uppercase tracking-[0.14em] text-status-bad-text">
+            403 · Forbidden
           </p>
+          <h1 className="mt-2 font-poster text-3xl uppercase text-fg">
+            Organizer access required
+          </h1>
           <Link
             href="/"
-            className="mt-6 inline-block rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white"
+            className="mt-6 inline-flex min-h-[44px] items-center rounded-[2px] bg-vermilion px-4 py-2 text-sm font-bold uppercase tracking-[0.05em] text-vermilion-ink hover:bg-vermilion-hover"
           >
-            Back to event page
+            Back to event
           </Link>
         </div>
       </main>
@@ -37,7 +39,7 @@ export default async function OrganizerScanPage() {
   const permissions = getOrganizerPermissions(user.role);
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-8 sm:px-6">
+    <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
       <ScannerClient permissions={permissions} />
     </main>
   );

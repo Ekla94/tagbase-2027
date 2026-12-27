@@ -16,7 +16,7 @@ describe("Phase 2 validation, masking, and permissions", () => {
     const parsed = signupSchema.safeParse({
       name: "Test Student",
       email: "  Student@Example.COM ",
-      password: "securePassword123",
+      password: "SecurePassword123",
       role: "ORGANIZER",
     });
     expect(parsed.success).toBe(true);
@@ -32,6 +32,13 @@ describe("Phase 2 validation, masking, and permissions", () => {
         name: "A",
         email: "not-an-email",
         password: "short",
+      }).success
+    ).toBe(false);
+    expect(
+      signupSchema.safeParse({
+        name: "Test Student",
+        email: "ok@example.com",
+        password: "password123",
       }).success
     ).toBe(false);
   });

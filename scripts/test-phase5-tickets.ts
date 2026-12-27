@@ -254,7 +254,8 @@ async function main() {
     const ownerTicketsHtml = await (await fetch(`${BASE}/tickets`, { headers: { Cookie: ownerJar.header() } })).text();
     assert(ownerTicketsHtml.includes("TB27-P5OK01"));
     assert(ownerTicketsHtml.includes(`/api/bookings/${confirmedBooking.id}/qr`));
-    assert(ownerTicketsHtml.includes("No valid QR ticket"));
+    assert(ownerTicketsHtml.includes("REFUNDED"));
+    assert(!ownerTicketsHtml.includes(`/api/bookings/${refundedBooking.id}/qr`));
     console.log("PASS [My Tickets page]: redirects logged-out, renders owner QR for CONFIRMED and no QR for REFUNDED");
   } finally {
     server.kill("SIGTERM");
