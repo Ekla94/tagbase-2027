@@ -1,8 +1,11 @@
+import crypto from "node:crypto";
 import { Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import type { NextAuthOptions } from "next-auth";
 import { getServerSession } from "next-auth";
+import { decode } from "next-auth/jwt";
 import CredentialsProvider from "next-auth/providers/credentials";
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { prisma } from "./db";
 import { getAuthSecret } from "./env";
@@ -22,6 +25,23 @@ import { loginSchema } from "./validation";
 // Precomputed valid bcrypt hash (cost 12) for dummy timing-safe comparison when user does not exist.
 const DUMMY_PASSWORD_HASH =
   "$2b$12$CwTycUXWue0Thq9StjUM0uJ8uE3wC0a6X8r0L3vP0bF9qG2n4y1eW";
+
+/**
+ * Derives a short non-reversible fingerprint of the stored password hash so
+ * rotating a user's password immediately invalidates all previously issued JWTs.
+ */
+export function passwordFingerprint(passwordHash: string): string {
+  return crypto
+    .createHash("sha256")
+    .update(passwordHash)
+    .digest("hex")
+    .slice(0, 16);
+}
+
+function fingerprintsMatch(a: string | undefined, b: string): boolean {
+  if (!a || a.length !== b.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(a, "utf8"), Buffer.from(b, "utf8"));
+}
 
 export interface AuthenticatedUser {
   id: string;
@@ -107,6 +127,7 @@ export const authOptions: NextAuthOptions = {
           name: user.name,
           email: user.email,
           role: user.role,
+          pwdVer: passwordFingerprint(user.passwordHash),
         };
       },
     }),
@@ -116,6 +137,7 @@ export const authOptions: NextAuthOptions = {
       if (user) {
         token.id = user.id;
         token.role = user.role;
+        token.pwdVer = user.pwdVer;
       }
       return token;
     },
@@ -131,19 +153,51 @@ export const authOptions: NextAuthOptions = {
 
 /**
  * Fetches the authenticated user directly from PostgreSQL on every call.
- * Ensures role changes or deleted accounts take effect immediately and avoids trusting middleware.
+ * Ensures role changes, deleted accounts, and password rotations invalidate
+ * existing JWT sessions immediately without relying on middleware.
  */
 export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
   const session = await getServerSession(authOptions);
   const userId = session?.user?.id;
   if (!userId) return null;
 
+  const cookieName = USE_SECURE_COOKIES
+    ? "__Secure-next-auth.session-token"
+    : "next-auth.session-token";
+  const cookieStore = await cookies();
+  const rawToken = cookieStore.get(cookieName)?.value;
+  if (!rawToken) return null;
+
+  let jwt: { id?: string; pwdVer?: string } | null = null;
+  try {
+    jwt = (await decode({
+      token: rawToken,
+      secret: getAuthSecret(),
+    })) as { id?: string; pwdVer?: string } | null;
+  } catch {
+    return null;
+  }
+
+  if (!jwt || jwt.id !== userId || !jwt.pwdVer) {
+    return null;
+  }
+
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, name: true, email: true, role: true },
+    select: { id: true, name: true, email: true, role: true, passwordHash: true },
   });
 
-  return user ?? null;
+  if (!user) return null;
+  if (!fingerprintsMatch(jwt.pwdVer, passwordFingerprint(user.passwordHash))) {
+    return null;
+  }
+
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+  };
 }
 
 type GuardResult =

@@ -10,7 +10,7 @@ export function canViewOrganizerDashboard(role: Role): boolean {
 }
 
 export function canScanCheckIn(role: Role): boolean {
-  return role === Role.ORGANIZER || role === Role.DEMO_ORGANIZER;
+  return role === Role.ORGANIZER;
 }
 
 export function canPerformOrganizerWriteAction(role: Role): boolean {

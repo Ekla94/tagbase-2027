@@ -232,8 +232,18 @@ async function main() {
     assert.equal(staffReserveDemo.status, 403, "DEMO_ORGANIZER must get 403 on POST /api/bookings");
     console.log("PASS [staff booking guard]: ORGANIZER=403, DEMO_ORGANIZER=403 on POST /api/bookings");
 
-    // 1. DEMO_ORGANIZER blocked from undo/reconcile/refund/export (403) + email/name search oracle blocked + masked PII
+    // 1. DEMO_ORGANIZER strictly view-only: blocked from QR/manual check-in, undo, reconcile, refund retry, export (403)
     const demoWrites = await Promise.all([
+      fetch(`${BASE}/api/organizer/checkin`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: demoJar.header() },
+        body: JSON.stringify({ mode: "qr", payload: qr1 }),
+      }),
+      fetch(`${BASE}/api/organizer/checkin`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: demoJar.header() },
+        body: JSON.stringify({ mode: "manual", bookingId: b2.id }),
+      }),
       fetch(`${BASE}/api/organizer/checkin/undo`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Cookie: demoJar.header() },
@@ -254,44 +264,6 @@ async function main() {
     for (const r of demoWrites) {
       assert.equal(r.status, 403, `Expected 403 for DEMO_ORGANIZER on ${r.url}, got ${r.status}`);
     }
-
-    // DEMO_ORGANIZER can open /organizer/scan and run GREEN -> YELLOW scan with masked names
-    const demoScanPage = await fetch(`${BASE}/organizer/scan`, {
-      headers: { Cookie: demoJar.header() },
-    });
-    assert.equal(demoScanPage.status, 200);
-    const demoScanGreen = await fetch(`${BASE}/api/organizer/checkin`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: demoJar.header() },
-      body: JSON.stringify({ mode: "manual", bookingId: b2.id }),
-    });
-    assert.equal(demoScanGreen.status, 200, "DEMO_ORGANIZER check-in should return 200 GREEN");
-    const demoScanGreenJson = (await demoScanGreen.json()) as {
-      verdict: string;
-      booking?: { attendeeName: string; checkedInByName: string };
-    };
-    assert.equal(demoScanGreenJson.verdict, "GREEN");
-    assert(demoScanGreenJson.booking?.attendeeName.includes("***"), "attendeeName must be masked for DEMO_ORGANIZER");
-    assert(!demoScanGreenJson.booking?.attendeeName.includes("Second"));
-    const demoScanYellow = await fetch(`${BASE}/api/organizer/checkin`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: demoJar.header() },
-      body: JSON.stringify({ mode: "manual", bookingId: b2.id }),
-    });
-    assert.equal(demoScanYellow.status, 409, "Repeat DEMO_ORGANIZER check-in should return 409 YELLOW");
-    const demoScanYellowJson = (await demoScanYellow.json()) as {
-      verdict: string;
-      booking?: { attendeeName: string; checkedInByName: string };
-    };
-    assert.equal(demoScanYellowJson.verdict, "YELLOW");
-    assert(demoScanYellowJson.booking?.attendeeName.includes("***"), "YELLOW attendeeName must be masked");
-    // Undo b2 back to unchecked via full ORGANIZER so later manual check-in test still works cleanly
-    const undoReset = await fetch(`${BASE}/api/organizer/checkin/undo`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: orgJar.header() },
-      body: JSON.stringify({ bookingId: b2.id, reason: "Reset after DEMO_ORGANIZER scanner test" }),
-    });
-    assert.equal(undoReset.status, 200);
 
     // Email & name search oracle must return 0 matches for DEMO_ORGANIZER
     const demoSearchEmail = await fetch(
@@ -328,7 +300,7 @@ async function main() {
       assert(row.attendee.name.includes("***"));
       assert(!row.attendee.name.includes("Second"));
     }
-    console.log("PASS [DEMO_ORGANIZER]: scanner GREEN->YELLOW works with masked PII; undo/reconcile/refund/export=403; search oracle blocked");
+    console.log("PASS [DEMO_ORGANIZER]: strictly view-only; QR/manual check-in, undo, reconcile, refund, export=403; PII masked; search oracle blocked");
 
     // 2. Simultaneous scans (5 parallel requests with the exact same valid QR)
     const scanResponses = await Promise.all(
@@ -427,6 +399,23 @@ async function main() {
       "CSV must neutralize leading = formula injection!"
     );
     console.log("PASS [CSV export]: formula injection neutralized with leading single quote");
+
+    // 8. Changing a user's password hash immediately invalidates existing JWT session
+    const rotatedHash = await bcrypt.hash("NewRotatedPass#99", 10);
+    await testPrisma.user.update({
+      where: { id: org.id },
+      data: { passwordHash: rotatedHash },
+    });
+    const staleRes = await fetch(`${BASE}/api/organizer/overview`, {
+      headers: { Cookie: orgJar.header() },
+    });
+    assert.equal(staleRes.status, 401, "Existing JWT must return 401 immediately after password change!");
+    // Restore original test hash
+    await testPrisma.user.update({
+      where: { id: org.id },
+      data: { passwordHash: hash },
+    });
+    console.log("PASS [session invalidation]: password change immediately invalidated existing JWT (401)");
   } finally {
     server.kill("SIGTERM");
     await new Promise((r) => setTimeout(r, 300));

@@ -420,9 +420,8 @@ export function ScannerClient({
           role="note"
           className="border-l-4 border-status-warn bg-status-warn-bg px-4 py-3 text-sm text-status-warn-text"
         >
-          <strong>Demo scanner mode:</strong> You can scan and check in tickets
-          (including GREEN &rarr; YELLOW duplicate checks). Attendee and scanner
-          names are masked, and Undo remains restricted to full organizers.
+          <strong>Read-only demo:</strong> Check-in (QR and manual) and undo are
+          disabled and blocked by the server.
         </div>
       )}
 

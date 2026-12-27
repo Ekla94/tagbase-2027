@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireScannerAccess } from "@/lib/auth";
+import { requireOrganizerWrite } from "@/lib/auth";
 import { checkInByQrPayload, checkInManually } from "@/lib/checkin";
 import { verifySameOrigin } from "@/lib/csrf";
 import { RATE_LIMIT_RULES, checkRateLimit } from "@/lib/rate-limit";
@@ -22,7 +22,7 @@ export async function POST(req: Request) {
   const originCheck = verifySameOrigin(req);
   if (!originCheck.ok) return originCheck.response;
 
-  const auth = await requireScannerAccess();
+  const auth = await requireOrganizerWrite();
   if (!auth.ok) return auth.response;
 
   const rate = await checkRateLimit(RATE_LIMIT_RULES.SCAN_USER, auth.user.id);

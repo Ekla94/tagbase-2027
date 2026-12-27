@@ -1,5 +1,6 @@
 import { Role } from "@prisma/client";
 import { describe, expect, it } from "vitest";
+import { passwordFingerprint } from "@/lib/auth";
 import { verifySameOrigin } from "@/lib/csrf";
 import { escapeCsvCell } from "@/lib/csv";
 import { canPerformOrganizerWriteAction, canScanCheckIn, formatNameForViewer } from "@/lib/permissions";
@@ -66,13 +67,20 @@ describe("Security hardening", () => {
     expect(formatNameForViewer("Aarav Menon", Role.ATTENDEE)).toBe("A*** M***");
   });
 
-  it("allows DEMO_ORGANIZER to use scanner check-in while blocking general writes", () => {
+  it("keeps DEMO_ORGANIZER strictly view-only (no check-in, no general writes)", () => {
     expect(canScanCheckIn(Role.ORGANIZER)).toBe(true);
-    expect(canScanCheckIn(Role.DEMO_ORGANIZER)).toBe(true);
+    expect(canScanCheckIn(Role.DEMO_ORGANIZER)).toBe(false);
     expect(canScanCheckIn(Role.ATTENDEE)).toBe(false);
     expect(canPerformOrganizerWriteAction(Role.ORGANIZER)).toBe(true);
     expect(canPerformOrganizerWriteAction(Role.DEMO_ORGANIZER)).toBe(false);
     expect(canPerformOrganizerWriteAction(Role.ATTENDEE)).toBe(false);
+  });
+
+  it("changes passwordFingerprint when a user's password hash changes", () => {
+    const h1 = "$2b$12$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const h2 = "$2b$12$bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    expect(passwordFingerprint(h1)).toHaveLength(16);
+    expect(passwordFingerprint(h1)).not.toBe(passwordFingerprint(h2));
   });
 
   it("blocks open redirect bypasses in callbackUrl", () => {

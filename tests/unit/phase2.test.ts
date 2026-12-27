@@ -51,7 +51,7 @@ describe("Phase 2 validation, masking, and permissions", () => {
     expect(formatEmailForViewer(raw, Role.ATTENDEE)).toBe("ra***@v***.ac.in");
   });
 
-  it("grants write/export/unmasked permissions ONLY to full ORGANIZER, and scanner access to both organizer roles", () => {
+  it("grants write/export/unmasked/scanner permissions ONLY to full ORGANIZER", () => {
     expect(getOrganizerPermissions(Role.ORGANIZER)).toEqual({
       canView: true,
       canScan: true,
@@ -62,7 +62,7 @@ describe("Phase 2 validation, masking, and permissions", () => {
     });
     expect(getOrganizerPermissions(Role.DEMO_ORGANIZER)).toEqual({
       canView: true,
-      canScan: true,
+      canScan: false,
       canWrite: false,
       canExport: false,
       canSeeUnmaskedEmails: false,
