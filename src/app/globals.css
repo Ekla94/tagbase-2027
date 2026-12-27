@@ -225,6 +225,39 @@ html[data-theme="paper"] :focus-visible {
   z-index: 20;
 }
 
+/* Phase 9B: Subtle pressed state on primary vermilion buttons */
+button.bg-vermilion,
+a.bg-vermilion {
+  transition: background-color 150ms ease, transform 80ms ease;
+}
+
+button.bg-vermilion:not(:disabled):active,
+a.bg-vermilion:active {
+  transform: translateY(1px) scale(0.99);
+}
+
+/* Phase 9B: Short staggered Home entrance (base state stays fully visible if JS or animation fails) */
+@keyframes tb-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tb-enter-headline {
+    animation: tb-rise 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+
+  .tb-enter-ticket {
+    animation: tb-rise 300ms cubic-bezier(0.22, 1, 0.36, 1) 80ms backwards;
+  }
+}
+
 /* Reduced motion: every transition & animation is instant */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -241,5 +274,9 @@ html[data-theme="paper"] :focus-visible {
   .tb-check-path {
     stroke-dashoffset: 0 !important;
     animation: none !important;
+  }
+  button.bg-vermilion:not(:disabled):active,
+  a.bg-vermilion:active {
+    transform: none !important;
   }
 }

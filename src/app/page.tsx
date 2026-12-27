@@ -133,7 +133,7 @@ export default async function HomePage() {
       <InteractiveNetworkBg />
       <main className="relative z-10 mx-auto max-w-6xl px-4 pb-10 pt-4 sm:px-6 sm:pt-5">
       {/* Gig-poster masthead: headline only — date/venue/price live ONCE inside the ticket stub */}
-      <header className="border-b border-rule pb-4 sm:pb-5">
+      <header className="tb-enter-headline border-b border-rule pb-4 sm:pb-5">
         <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted sm:text-[11px]">
           <span>{EVENT_VENUE}</span>
           <span className="tabular-nums">{TOTAL_SEATS} Seats</span>
@@ -155,6 +155,7 @@ export default async function HomePage() {
             seatDisplay={priceLabel}
             stub={ticketStubAction}
             stubCaption="1 per person · Auto seat"
+            className="tb-enter-ticket"
           >
             <dl className="grid grid-cols-2 gap-x-6 gap-y-2.5 text-xs sm:grid-cols-3">
               <div>
@@ -185,7 +186,10 @@ export default async function HomePage() {
           </TicketStub>
 
           {/* Plain human steps (zero technical jargon) */}
-          <ol className="grid grid-cols-1 gap-4 border-t border-rule pt-5 text-sm sm:grid-cols-3">
+          <ol
+            data-bg-exclude
+            className="grid grid-cols-1 gap-4 border-t border-rule pt-5 text-sm sm:grid-cols-3"
+          >
             <li>
               <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted">
                 Step 1
