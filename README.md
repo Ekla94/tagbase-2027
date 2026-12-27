@@ -19,16 +19,17 @@ Built to eliminate last year's manual-registration failures (overbooking, paymen
 
 | Role | Email | Password | Access Level |
 |---|---|---|---|
+| **Full Organizer** *(Test Mode eval only)* | `admin@tagbase.in` | `tagbaselogin@all` | Full access: unmasked attendee names & emails, inline Check-In Undo, Reconcile, Refund Retry, and CSV Export. **Evaluation only — rotate & remove before any real event.** |
 | **Demo Organizer** *(dashboard view-only + Gate Scanner)* | `organizer@tagbase.in` | `tagbaseorganizer@all` | View dashboard, metrics, filters, audit logs, and **test the Gate Scanner (`/organizer/scan`)** including `GREEN` → `YELLOW` duplicate prevention. **Names and emails are masked server-side** (cannot search by raw name or email). Undo, reconcile, refund retry, and CSV export return `403` on the server. |
 | **Demo Attendee** | `attendee@tagbase.in` | `tagbaseattendee@all` | Standard `ATTENDEE` account. **Can hold only 1 active ticket per user** — to try reserving/paying/cancelling, please sign up your own throwaway attendee account. |
 
-> The **full `ORGANIZER`** credentials are intentionally private (stored only in local `.env` and Vercel Environment Variables).
+> **Evaluation notice:** Full `ORGANIZER` credentials are temporarily published above strictly for Test Mode review. Rotate the password and remove that row before any real event.
 
 ---
 
 ## Try It in 5 Minutes
 
-1. **Browse event:** Open `/` — see date/time locked in **IST (`Asia/Kolkata`)**, venue, ₹199 price, and live **Available / Held / Confirmed** counts (auto-refresh every 5s).
+1. **Browse event:** Open `/` — see date/time locked in **IST (`Asia/Kolkata`)**, venue, ₹199 price, and fresh server-rendered **Available / Held / Confirmed** counts on load/navigation.
 2. **Try Attendee flow:** Click **Sign up to Reserve** (create any fresh test email — client cannot pick a role; server forces `ATTENDEE`).
 3. **Reserve & Checkout:** Click **Reserve Seat (₹199)** → see the refresh-safe 5-minute countdown. Close the Razorpay popup (`X`) to confirm the hold stays active. Refresh the page to confirm the timer continues accurately.
 4. **Pay in Razorpay Test Mode:** Click **Pay ₹199 (Test Mode)** → try `failure@razorpay` first (hold stays `PENDING` so you can retry!), then pay with `success@razorpay`.
@@ -231,4 +232,5 @@ No web app is unhackable. These are the concrete protections currently in place 
   - CSP keeps `'unsafe-inline'` for `script-src` and `style-src` because Next.js RSC inline hydration scripts, the pre-paint theme script, and Razorpay Checkout require it without per-request nonces.
   - `npm audit` reports 0 critical, 1 moderate (`next@15.5.31` build-time `postcss`), and 5 high (dev-only `@prisma/config` transitive packages); fixing them requires forced major upgrades (`next@16`, `prisma@8`) which were intentionally skipped for compatibility.
   - Signup returns `409` on duplicate email (with a generic message), so status-code timing/existence checks are still theoretically possible without email verification.
+  - **Evaluation credentials warning:** The full `ORGANIZER` credentials are temporarily published in the **Reviewer Demo Logins** table strictly for **Test Mode** evaluation; **rotate the password and remove them from `README.md` before any real event.**
   - Keep **Vercel Deployment Protection / Password** off only as needed for the Razorpay webhook, and rotate secrets immediately if `.env` or a device is ever exposed.

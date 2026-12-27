@@ -1,58 +1,28 @@
-"use client";
-
-import { useEffect, useState } from "react";
 import type { LiveSeatCounts } from "@/lib/reservations";
 import { OdometerNumber } from "./OdometerNumber";
 import { SeatMatrix } from "./SeatMatrix";
 
+/**
+ * Displays server-rendered seat counts on load/navigation (no 5s polling loop).
+ */
 export function LiveSeatCountsView({
   initialCounts,
 }: {
   initialCounts: LiveSeatCounts;
 }) {
-  const [counts, setCounts] = useState<LiveSeatCounts>(initialCounts);
-  const [isLive, setIsLive] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-
-    async function refresh() {
-      try {
-        const res = await fetch("/api/event", { cache: "no-store" });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (active && data?.event?.counts) {
-          setCounts(data.event.counts);
-          setIsLive(true);
-        }
-      } catch {
-        // Keep last known counts on transient blip
-      }
-    }
-
-    const timer = window.setInterval(refresh, 5000);
-    const onFocus = () => refresh();
-    window.addEventListener("focus", onFocus);
-
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-      window.removeEventListener("focus", onFocus);
-    };
-  }, []);
-
+  const counts = initialCounts;
   const soldOut = counts.confirmed >= counts.total;
   const allHeld = !soldOut && counts.available === 0 && counts.held > 0;
 
   return (
-    <section aria-label="Live seat availability" className="space-y-5">
+    <section aria-label="Seat availability" className="space-y-5">
       <div className="border-b border-rule pb-4">
         <div className="flex items-center justify-between pb-2.5">
           <p className="font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted sm:text-[11px]">
-            Live Seat Count
+            Seat Count
           </p>
-          <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted sm:text-[11px]">
-            {isLive ? "Live · 5s" : "Every 5s"}
+          <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted tabular-nums sm:text-[11px]">
+            {counts.total} Total
           </p>
         </div>
 

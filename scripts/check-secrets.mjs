@@ -2,6 +2,8 @@ import fs from "node:fs";
 import { execSync } from "node:child_process";
 
 const README_DEMO_ALLOWLIST = new Set([
+  "ORGANIZER_EMAIL",
+  "ORGANIZER_PASSWORD",
   "DEMO_ORGANIZER_EMAIL",
   "DEMO_ORGANIZER_PASSWORD",
   "DEMO_ATTENDEE_EMAIL",
