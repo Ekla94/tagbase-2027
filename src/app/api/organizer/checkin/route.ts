@@ -4,7 +4,7 @@ import { requireScannerAccess } from "@/lib/auth";
 import { checkInByQrPayload, checkInManually } from "@/lib/checkin";
 import { verifySameOrigin } from "@/lib/csrf";
 import { RATE_LIMIT_RULES, checkRateLimit } from "@/lib/rate-limit";
-import { parseJsonBody } from "@/lib/validation";
+import { parseJsonBody, SAFE_ID_REGEX } from "@/lib/validation";
 
 const checkinSchema = z.discriminatedUnion("mode", [
   z.object({
@@ -13,7 +13,7 @@ const checkinSchema = z.discriminatedUnion("mode", [
   }),
   z.object({
     mode: z.literal("manual"),
-    bookingId: z.string().min(1).max(100),
+    bookingId: z.string().regex(SAFE_ID_REGEX, "Invalid booking ID."),
     note: z.string().max(250).optional(),
   }),
 ]);

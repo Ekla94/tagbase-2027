@@ -10,13 +10,13 @@ import {
   liveRazorpayGateway,
   verifyCheckoutSignature,
 } from "@/lib/razorpay";
-import { parseJsonBody } from "@/lib/validation";
+import { parseJsonBody, SAFE_ID_REGEX } from "@/lib/validation";
 
 const verifySchema = z.object({
-  bookingId: z.string().min(1).max(100),
-  razorpay_order_id: z.string().min(1).max(100),
-  razorpay_payment_id: z.string().min(1).max(100),
-  razorpay_signature: z.string().min(1).max(256),
+  bookingId: z.string().regex(SAFE_ID_REGEX, "Invalid booking ID."),
+  razorpay_order_id: z.string().regex(SAFE_ID_REGEX, "Invalid order ID."),
+  razorpay_payment_id: z.string().regex(SAFE_ID_REGEX, "Invalid payment ID."),
+  razorpay_signature: z.string().regex(/^[a-fA-F0-9]{16,256}$/, "Invalid signature format."),
 });
 
 export async function POST(req: Request) {

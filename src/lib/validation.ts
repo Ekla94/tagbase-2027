@@ -115,6 +115,16 @@ export function sanitizeCallbackUrl(raw: string | undefined | null): string {
   }
 }
 
+/**
+ * Strict allowlist check for database/gateway resource IDs (blocks null bytes,
+ * slashes, quotes, control chars, and oversized strings before hitting Prisma).
+ */
+export const SAFE_ID_REGEX = /^[A-Za-z0-9_-]{1,100}$/;
+
+export function isSafeResourceId(id: string | undefined | null): id is string {
+  return typeof id === "string" && SAFE_ID_REGEX.test(id);
+}
+
 const DEFAULT_MAX_JSON_BYTES = 64 * 1024; // 64 KB
 
 export async function parseJsonBody<T extends z.ZodTypeAny>(

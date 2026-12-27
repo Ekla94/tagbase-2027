@@ -3,6 +3,7 @@ import QRCode from "qrcode";
 import { requireApiAuth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { signTicketToken } from "@/lib/tickets";
+import { isSafeResourceId } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,7 @@ export async function GET(
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  if (!id || id.length > 100) {
+  if (!isSafeResourceId(id)) {
     return NextResponse.json({ error: "Invalid booking ID." }, { status: 400 });
   }
 

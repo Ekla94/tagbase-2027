@@ -13,5 +13,17 @@ export async function POST(req: Request) {
   if (!auth.ok) return auth.response;
 
   const summary = await reconcilePendingOrders({ actorId: auth.user.id });
-  return NextResponse.json({ ok: true, ...summary });
+  if (summary.errors.length > 0) {
+    console.error("Reconcile partial errors:", summary.errors);
+  }
+  // Never expose raw internal DB/SDK error messages to clients
+  return NextResponse.json({
+    ok: true,
+    ordersChecked: summary.ordersChecked,
+    confirmedCount: summary.confirmedCount,
+    refundQueuedCount: summary.refundQueuedCount,
+    refundsRetried: summary.refundsRetried,
+    refundsProcessed: summary.refundsProcessed,
+    errorCount: summary.errors.length,
+  });
 }

@@ -5,6 +5,7 @@ import { escapeCsvCell } from "@/lib/csv";
 import { canPerformOrganizerWriteAction, canScanCheckIn, formatNameForViewer } from "@/lib/permissions";
 import { extractClientIpFromHeaders } from "@/lib/rate-limit";
 import {
+  isSafeResourceId,
   maskName,
   parseJsonBody,
   sanitizeCallbackUrl,
@@ -138,5 +139,17 @@ describe("Security hardening", () => {
     expect(escapeCsvCell("+1+2")).toBe("'+1+2");
     expect(escapeCsvCell("@SUM(A1)")).toBe("'@SUM(A1)");
     expect(escapeCsvCell("-42")).toBe("'-42");
+  });
+
+  it("rejects malformed resource IDs, null bytes, SQL chars, and oversized IDs", () => {
+    expect(isSafeResourceId("cmy5mngpu00006gace2z85zis")).toBe(true);
+    expect(isSafeResourceId("order_UH8UFB08uLxTdV")).toBe(true);
+    expect(isSafeResourceId("id-with_ok123")).toBe(true);
+    expect(isSafeResourceId("abc\u0000def")).toBe(false);
+    expect(isSafeResourceId("' OR 1=1--")).toBe(false);
+    expect(isSafeResourceId("../etc/passwd")).toBe(false);
+    expect(isSafeResourceId("a".repeat(101))).toBe(false);
+    expect(isSafeResourceId("")).toBe(false);
+    expect(isSafeResourceId(undefined)).toBe(false);
   });
 });
