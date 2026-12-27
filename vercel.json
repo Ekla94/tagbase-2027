@@ -1,0 +1,13 @@
+{
+  "regions": ["sin1"],
+  "crons": [
+    {
+      "path": "/api/internal/cleanup",
+      "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/internal/reconcile",
+      "schedule": "30 3 * * *"
+    }
+  ]
+}
