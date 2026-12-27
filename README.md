@@ -21,7 +21,7 @@ Built to eliminate last year's manual-registration failures (overbooking, paymen
 |---|---|---|---|
 | **Demo Organizer** *(strictly view-only)* | `organizer@tagbase.in` | `tagbaseorganizer@all` | View dashboard, metrics, filters, and audit logs. **Names and emails are masked server-side** (cannot search by raw name or email). Check-in (QR & manual), undo, refund retry, reconcile, and CSV export return `403` on the server. |
 | **Demo Attendee** | `attendee@tagbase.in` | `tagbaseattendee@all` | Standard `ATTENDEE` account. **Can hold only 1 active ticket per user** — to try reserving/paying/cancelling, please sign up your own throwaway attendee account. |
-| **Evaluator Organizer** *(temporary Test Mode access)* | `evaluator@example.com` | `Evaluatorpassword@all` | Separate full `ORGANIZER` account for Test Mode evaluation only: unmasked records, QR & manual check-in, undo with reason, reconcile, refund retry, and CSV export. Can be disabled anytime with `scripts/disable-evaluator.ts`. |
+| **Evaluator Organizer** *(temporary Test Mode access)* | `evaluator@tagbase.in` | `Evaluatorpassword@all` | Separate full `ORGANIZER` account for Test Mode evaluation only: unmasked records, QR & manual check-in, undo with reason, reconcile, refund retry, and CSV export. Can be disabled anytime with `scripts/disable-evaluator.ts`. |
 
 > The **Evaluator Organizer** login above is **temporary Test Mode access** and should be disabled after evaluation via `npx tsx --env-file=.env scripts/disable-evaluator.ts --confirm`. The owner's primary **`ORGANIZER`** account stays strictly private (only in local `.env` and Vercel Environment Variables).
 
