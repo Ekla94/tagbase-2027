@@ -83,7 +83,7 @@ flowchart LR
 ## Local Setup (Fresh Clone)
 
 ```bash
-git clone https://github.com/<your-username>/tagbase-2027.git
+git clone https://github.com/Ekla94/tagbase-2027.git
 cd tagbase-2027
 npm install
 cp .env.example .env   # On Windows PowerShell: Copy-Item .env.example .env
