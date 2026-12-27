@@ -21,8 +21,9 @@ Built to eliminate last year's manual-registration failures (overbooking, paymen
 |---|---|---|---|
 | **Demo Organizer** *(strictly view-only)* | `organizer@tagbase.in` | `tagbaseorganizer@all` | View dashboard, metrics, filters, and audit logs. **Names and emails are masked server-side** (cannot search by raw name or email). Check-in (QR & manual), undo, refund retry, reconcile, and CSV export return `403` on the server. |
 | **Demo Attendee** | `attendee@tagbase.in` | `tagbaseattendee@all` | Standard `ATTENDEE` account. **Can hold only 1 active ticket per user** — to try reserving/paying/cancelling, please sign up your own throwaway attendee account. |
+| **Evaluator Organizer** *(temporary Test Mode access)* | `evaluator@example.com` | `Evaluatorpassword@all` | Separate full `ORGANIZER` account for Test Mode evaluation only: unmasked records, QR & manual check-in, undo with reason, reconcile, refund retry, and CSV export. Can be disabled anytime with `scripts/disable-evaluator.ts`. |
 
-> The **full `ORGANIZER`** credentials are intentionally private (stored only in local `.env` and Vercel Environment Variables).
+> The **Evaluator Organizer** login above is **temporary Test Mode access** and should be disabled after evaluation via `npx tsx --env-file=.env scripts/disable-evaluator.ts --confirm`. The owner's primary **`ORGANIZER`** account stays strictly private (only in local `.env` and Vercel Environment Variables).
 
 ---
 
@@ -102,6 +103,7 @@ npm run dev
 | `NEXTAUTH_SECRET` | Yes | 32-byte random base64 secret for JWT signing |
 | `NEXTAUTH_URL` | Yes | Local: `http://localhost:3000` · Live: `https://<app>.vercel.app` |
 | `ORGANIZER_NAME`, `ORGANIZER_EMAIL`, `ORGANIZER_PASSWORD` | Yes | Private full organizer account (seed) |
+| `EVALUATOR_NAME`, `EVALUATOR_EMAIL`, `EVALUATOR_PASSWORD` | No *(local scripts only)* | Separate temporary evaluator `ORGANIZER` account (published in README for Test Mode review; disable after review via `scripts/disable-evaluator.ts`) |
 | `DEMO_ORGANIZER_NAME`, `DEMO_ORGANIZER_EMAIL`, `DEMO_ORGANIZER_PASSWORD` | Yes | View-only demo organizer account (seed) |
 | `DEMO_ATTENDEE_NAME`, `DEMO_ATTENDEE_EMAIL`, `DEMO_ATTENDEE_PASSWORD` | Yes | Demo attendee account (seed) |
 | `QR_SIGNING_SECRET` | Yes | 32-byte random hex secret for HMAC-signed QR payloads |
@@ -223,6 +225,7 @@ No web app is unhackable. These are the concrete protections currently in place 
 
 - **Auth & Sessions:** `next-auth` v4 JWT sessions (`24h` expiry) with explicit `HttpOnly`, `SameSite=Lax`, and HTTPS `Secure` cookies (`__Secure-` prefix on Vercel/HTTPS). Passwords hashed with bcrypt (`cost 12`). New signups require **10+ characters with uppercase, lowercase, and a number**, reject common weak passwords, normalize emails with NFKC, and hardcode `role = ATTENDEE`. There is no self-service password-change or profile-delete endpoint, so the public demo accounts cannot lock out or harm other users.
 - **Role-Based Access & Public Demo Isolation:** Every protected page and API calls `getCurrentUser()` against PostgreSQL directly (no `withAuth` middleware). JWT sessions include a SHA-256 fingerprint of the user's password hash (`pwdVer`), so rotating a password immediately invalidates all previously issued sessions. Staff accounts cannot reserve seats (`403`). `DEMO_ORGANIZER` is **strictly view-only**: **names and emails are masked server-side** (`A*** M***`, `ra***@v***.ac.in`), raw name/email search is blocked, and check-in (QR and manual), undo, reconcile, refund retry, and CSV export all return `403`. Ticket QR endpoints are strictly owner-only (`403` for everyone else, including organizers).
+- **Temporary Evaluator Account:** For Test Mode evaluation only, a separate `ORGANIZER` account is published above in this README; the owner's primary `ORGANIZER` credentials are never published. Run `scripts/disable-evaluator.ts --confirm` after evaluation to rotate its password hash and invalidate all active sessions immediately via `pwdVer`.
 - **Rate Limiting (Campus Wi-Fi Friendly):** Atomic PostgreSQL rate limits (`rate_limit_buckets`) scoped by IP and IP+email — never account-wide or permanent, so strangers cannot lock out public demo accounts and students behind shared campus NAT are not blocked prematurely. IP extraction trusts `x-vercel-forwarded-for`, then `x-real-ip`, then the **rightmost** valid `x-forwarded-for` entry to resist spoofed prefixes.
 - **CSRF, Redirects & Input Limits:** Custom state-changing `POST` routes verify `Sec-Fetch-Site` and `Origin` via `verifySameOrigin()`. Login `callbackUrl` is sanitized server- and client-side to block `//`, `\`, control characters, and external URLs. JSON bodies are capped at `64 KB` (`413`), and Razorpay webhooks at `1 MB` (`413`).
 - **Headers:** `Content-Security-Policy` (scoped to self-hosted fonts, Razorpay Checkout, and camera preview; `frame-ancestors 'none'`, `object-src 'none'`), `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(self), microphone=(), geolocation=()`, `Cross-Origin-Opener-Policy: same-origin-allow-popups`, and `X-Permitted-Cross-Domain-Policies: none`.

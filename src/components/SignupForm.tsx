@@ -139,6 +139,11 @@ export function SignupForm() {
         <span className="font-mono text-fg">ATTENDEE</span> role.
       </p>
 
+      <div className="border-l-2 border-vermilion bg-bg/60 px-3 py-2 text-xs text-muted">
+        This is a demo &mdash; don&apos;t use a real password or sensitive
+        personal details.
+      </div>
+
       <button
         type="submit"
         disabled={submitting}

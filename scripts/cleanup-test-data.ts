@@ -49,6 +49,11 @@ function getProtectedSeededEmails(): Set<string> {
     }
     protectedSet.add(normalizeEmail(val));
   }
+  // Also protect the temporary evaluator account when configured
+  const evaluatorEmail = process.env.EVALUATOR_EMAIL;
+  if (evaluatorEmail && evaluatorEmail.trim()) {
+    protectedSet.add(normalizeEmail(evaluatorEmail));
+  }
   return protectedSet;
 }
 
@@ -56,11 +61,11 @@ async function main() {
   const { confirm, targetEmails } = parseCliArgs(process.argv.slice(2));
   const protectedEmails = getProtectedSeededEmails();
 
-  // Safety gate: refuse if any target email matches a protected seeded account
+  // Safety gate: refuse if any target email matches a protected account
   for (const email of targetEmails) {
     if (protectedEmails.has(email)) {
       throw new Error(
-        "REFUSED: target list includes one of the 3 protected seeded accounts (ORGANIZER / DEMO_ORGANIZER / DEMO_ATTENDEE)."
+        "REFUSED: target list includes a protected account (ORGANIZER / DEMO_ORGANIZER / DEMO_ATTENDEE / EVALUATOR)."
       );
     }
   }
@@ -71,13 +76,13 @@ async function main() {
       : "=== CLEANUP DRY RUN (NO CHANGES WILL BE MADE; pass --confirm to execute) ==="
   );
 
-  // Check all 3 seeded accounts exist
+  // Check protected accounts exist
   const seededUsers = await prisma.user.findMany({
     where: { email: { in: Array.from(protectedEmails) } },
     select: { id: true, role: true },
   });
   console.log(
-    `Protected seeded accounts found in DB: ${seededUsers.length}/3 (${seededUsers
+    `Protected accounts found in DB: ${seededUsers.length}/${protectedEmails.size} (${seededUsers
       .map((u) => u.role)
       .sort()
       .join(", ")})`

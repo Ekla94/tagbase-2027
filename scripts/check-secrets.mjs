@@ -6,6 +6,8 @@ const README_DEMO_ALLOWLIST = new Set([
   "DEMO_ORGANIZER_PASSWORD",
   "DEMO_ATTENDEE_EMAIL",
   "DEMO_ATTENDEE_PASSWORD",
+  "EVALUATOR_EMAIL",
+  "EVALUATOR_PASSWORD",
 ]);
 
 if (!fs.existsSync(".env")) {
@@ -34,6 +36,7 @@ for (const line of rawLines) {
     key === "ORGANIZER_NAME" ||
     key === "DEMO_ORGANIZER_NAME" ||
     key === "DEMO_ATTENDEE_NAME" ||
+    key === "EVALUATOR_NAME" ||
     !val ||
     val.length < 6 ||
     val.includes("replace-with") ||
