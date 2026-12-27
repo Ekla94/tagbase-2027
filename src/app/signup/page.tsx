@@ -1,3 +1,4 @@
+import { InteractiveNetworkBg } from "@/components/InteractiveNetworkBg";
 import { SignupForm } from "@/components/SignupForm";
 import {
   formatPosterDateIST,
@@ -15,8 +16,13 @@ import { formatINRFromPaise } from "@/lib/format";
 
 export default function SignupPage() {
   return (
-    <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-14">
-      <div className="grid border border-rule md:grid-cols-[0.95fr_1.05fr]">
+    <>
+      <InteractiveNetworkBg />
+      <main className="relative z-10 mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-14">
+        <div
+          data-bg-exclude
+          className="grid border border-rule md:grid-cols-[0.95fr_1.05fr]"
+        >
         {/* Poster panel */}
         <aside className="flex flex-col justify-between border-b border-rule bg-ticket p-6 text-ticket-fg md:border-b-0 md:border-r sm:p-8">
           <div>
@@ -81,5 +87,6 @@ export default function SignupPage() {
         </section>
       </div>
     </main>
+    </>
   );
 }

@@ -43,6 +43,7 @@ export function TicketStub({
 
   return (
     <article
+      data-bg-exclude
       className={`relative flex w-full flex-col bg-ticket text-ticket-fg sm:flex-row ${className}`}
     >
       {/* Main printed body */}

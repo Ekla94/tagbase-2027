@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { InteractiveNetworkBg } from "@/components/InteractiveNetworkBg";
 import { LiveSeatCountsView } from "@/components/LiveSeatCounts";
 import { ReserveButton } from "@/components/ReserveButton";
 import { TicketStub } from "@/components/TicketStub";
@@ -128,7 +129,9 @@ export default async function HomePage() {
   );
 
   return (
-    <main className="mx-auto max-w-6xl px-4 pb-10 pt-4 sm:px-6 sm:pt-5">
+    <>
+      <InteractiveNetworkBg />
+      <main className="relative z-10 mx-auto max-w-6xl px-4 pb-10 pt-4 sm:px-6 sm:pt-5">
       {/* Gig-poster masthead: headline only — date/venue/price live ONCE inside the ticket stub */}
       <header className="border-b border-rule pb-4 sm:pb-5">
         <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted sm:text-[11px]">
@@ -237,5 +240,6 @@ export default async function HomePage() {
         </aside>
       </div>
     </main>
+    </>
   );
 }
