@@ -320,8 +320,46 @@ export function CheckoutClient({
         {effectiveStatus === "CONFIRMED" && (
           <div className="w-full space-y-3">
             <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
-              <strong>Ticket confirmed!</strong> Your seat is locked in. The
-              full downloadable QR ticket page arrives in Phase 5.
+              <strong>Ticket confirmed!</strong> Your seat is locked in and your
+              signed QR pass is ready.
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href="/tickets"
+                className="inline-block rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+              >
+                View &amp; Download QR Ticket
+              </Link>
+              <Link
+                href="/"
+                className="inline-block rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Back to event page
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {effectiveStatus === "EXPIRED" && (
+          <div className="w-full space-y-3">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+              <strong>Hold expired.</strong> Your 5-minute reservation ended and
+              the seat was released. If money was already deducted, our webhook
+              will either reassign a free seat or issue an automatic refund.
+            </div>
+            <Link
+              href="/"
+              className="inline-block rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+            >
+              Reserve another seat
+            </Link>
+          </div>
+        )}
+
+        {effectiveStatus === "CANCELLED" && (
+          <div className="w-full space-y-3">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+              <strong>Booking cancelled.</strong> Your seat has been released.
             </div>
             <Link
               href="/"
@@ -332,15 +370,40 @@ export function CheckoutClient({
           </div>
         )}
 
-        {["EXPIRED", "CANCELLED", "FAILED", "REFUND_REQUIRED", "REFUNDED"].includes(
-          effectiveStatus
-        ) && (
-          <Link
-            href="/"
-            className="inline-block rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
-          >
-            Back to event page
-          </Link>
+        {effectiveStatus === "FAILED" && (
+          <div className="w-full space-y-3">
+            <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+              <strong>Payment failed before hold expiry.</strong> No ticket was
+              issued and your seat has been released.
+            </div>
+            <Link
+              href="/"
+              className="inline-block rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+            >
+              Try reserving again
+            </Link>
+          </div>
+        )}
+
+        {(effectiveStatus === "REFUND_REQUIRED" ||
+          effectiveStatus === "REFUNDED") && (
+          <div className="w-full space-y-3">
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+              <strong>
+                {effectiveStatus === "REFUNDED"
+                  ? "Refund processed."
+                  : "Refund queued."}
+              </strong>{" "}
+              No valid ticket is issued for this booking. Check My Tickets for
+              refund details.
+            </div>
+            <Link
+              href="/tickets"
+              className="inline-block rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+            >
+              View My Tickets
+            </Link>
+          </div>
         )}
       </div>
     </div>

@@ -37,6 +37,14 @@ export function Navbar() {
             <span className="h-8 w-24 animate-pulse rounded-lg bg-slate-100" />
           ) : user ? (
             <>
+              {user.role !== "DEMO_ORGANIZER" && (
+                <Link
+                  href="/tickets"
+                  className="rounded-lg px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-100"
+                >
+                  My Tickets
+                </Link>
+              )}
               {canViewOrganizer && (
                 <Link
                   href="/organizer"

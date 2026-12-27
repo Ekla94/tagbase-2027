@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LiveSeatCountsView } from "@/components/LiveSeatCounts";
 import { ReserveButton } from "@/components/ReserveButton";
 import { getCurrentUser } from "@/lib/auth";
 import {
@@ -11,6 +12,7 @@ import {
   TICKET_PRICE_PAISE,
   TOTAL_SEATS,
 } from "@/lib/constants";
+import { prisma } from "@/lib/db";
 import { formatDateTimeIST, formatINRFromPaise } from "@/lib/format";
 import { canViewOrganizerDashboard } from "@/lib/permissions";
 import { getEventWithLiveCounts } from "@/lib/reservations";
@@ -25,17 +27,40 @@ export default async function HomePage() {
 
   const counts = event?.counts;
 
+  // Check if the logged-in user already has an active PENDING or CONFIRMED booking
+  const activeBooking =
+    user && event && user.role !== "DEMO_ORGANIZER"
+      ? await prisma.booking.findFirst({
+          where: {
+            userId: user.id,
+            eventId: event.id,
+            OR: [
+              { status: "CONFIRMED" },
+              { status: "PENDING", holdExpiresAt: { gt: new Date() } },
+            ],
+          },
+          select: { id: true, status: true, bookingCode: true },
+        })
+      : null;
+
+  const soldOut = Boolean(counts && counts.confirmed >= counts.total);
+  const allHeld = Boolean(
+    counts && !soldOut && counts.available === 0 && counts.held > 0
+  );
+
   return (
-    <main className="mx-auto flex min-h-[calc(100vh-61px)] max-w-3xl flex-col justify-center px-6 py-12">
+    <main className="mx-auto flex min-h-[calc(100vh-61px)] max-w-3xl flex-col justify-center px-4 py-10 sm:px-6 sm:py-12">
       <span className="mb-3 inline-flex w-fit items-center rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">
         VIT Vellore · College Fest Ticketing
       </span>
-      <h1 className="text-4xl font-bold tracking-tight text-slate-900 sm:text-5xl">
+      <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-5xl">
         {EVENT_NAME}
       </h1>
-      <p className="mt-4 text-base text-slate-600">{EVENT_DESCRIPTION}</p>
+      <p className="mt-4 text-sm text-slate-600 sm:text-base">
+        {EVENT_DESCRIPTION}
+      </p>
 
-      <dl className="mt-8 grid gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:grid-cols-2">
+      <dl className="mt-7 grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-2 sm:p-6">
         <div>
           <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
             Date &amp; Time
@@ -57,7 +82,8 @@ export default async function HomePage() {
             Ticket Price
           </dt>
           <dd className="mt-1 text-sm font-semibold text-slate-900">
-            {formatINRFromPaise(TICKET_PRICE_PAISE)} · {HOLD_MINUTES}-min seat hold
+            {formatINRFromPaise(TICKET_PRICE_PAISE)} · {HOLD_MINUTES}-min seat
+            hold
           </dd>
         </div>
         <div>
@@ -65,55 +91,69 @@ export default async function HomePage() {
             Capacity
           </dt>
           <dd className="mt-1 text-sm font-semibold text-slate-900">
-            {TOTAL_SEATS} seats total
+            {TOTAL_SEATS} seats total · 1 ticket per user
           </dd>
         </div>
       </dl>
 
-      {counts && (
-        <div className="mt-4 grid grid-cols-3 gap-3 text-center">
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-            <p className="text-xs font-medium text-emerald-700">Available</p>
-            <p className="text-2xl font-bold text-emerald-900">{counts.available}</p>
-          </div>
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
-            <p className="text-xs font-medium text-amber-700">Held</p>
-            <p className="text-2xl font-bold text-amber-900">{counts.held}</p>
-          </div>
-          <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3">
-            <p className="text-xs font-medium text-indigo-700">Confirmed</p>
-            <p className="text-2xl font-bold text-indigo-900">{counts.confirmed}</p>
-          </div>
-        </div>
-      )}
+      {counts && <LiveSeatCountsView initialCounts={counts} />}
 
       <div className="mt-6 flex flex-wrap items-start gap-3">
         {user ? (
           <>
-            {user.role !== "DEMO_ORGANIZER" && <ReserveButton />}
+            {activeBooking?.status === "CONFIRMED" ? (
+              <Link
+                href="/tickets"
+                className="w-full rounded-xl bg-emerald-600 px-5 py-2.5 text-center text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 sm:w-auto"
+              >
+                View My Ticket ({activeBooking.bookingCode})
+              </Link>
+            ) : activeBooking?.status === "PENDING" ? (
+              <Link
+                href={`/checkout/${activeBooking.id}`}
+                className="w-full rounded-xl bg-amber-600 px-5 py-2.5 text-center text-sm font-semibold text-white shadow-sm hover:bg-amber-700 sm:w-auto"
+              >
+                Resume Checkout ({activeBooking.bookingCode})
+              </Link>
+            ) : user.role !== "DEMO_ORGANIZER" ? (
+              <ReserveButton
+                disabled={soldOut || allHeld}
+                disabledLabel={
+                  soldOut
+                    ? "Sold Out"
+                    : allHeld
+                      ? "All Seats Currently Held"
+                      : undefined
+                }
+              />
+            ) : null}
+
             {canViewOrganizerDashboard(user.role) && (
               <Link
                 href="/organizer"
-                className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+                className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-center text-sm font-semibold text-slate-800 hover:bg-slate-50 sm:w-auto"
               >
                 Open Organizer Dashboard
               </Link>
             )}
+
             <p className="w-full text-xs text-slate-500">
               Signed in as <strong>{user.name}</strong> ({user.role}).
+              {user.role === "DEMO_ORGANIZER" &&
+                " View-only demo accounts cannot reserve tickets."}
             </p>
           </>
         ) : (
           <>
             <Link
               href="/signup"
-              className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700"
+              className="w-full rounded-xl bg-indigo-600 px-5 py-2.5 text-center text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 sm:w-auto"
             >
               Sign up to Reserve
             </Link>
             <Link
               href="/login"
-              className="rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+              className="w-full rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-center text-sm font-semibold text-slate-800 hover:bg-slate-50 sm:w-auto"
             >
               Log in
             </Link>
