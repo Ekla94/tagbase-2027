@@ -95,8 +95,10 @@ export async function checkRateLimit(
   };
 }
 
-export async function cleanupExpiredRateLimits(): Promise<number> {
-  const result = await prisma.$executeRaw`
+export async function cleanupExpiredRateLimits(
+  db: typeof prisma = prisma
+): Promise<number> {
+  const result = await db.$executeRaw`
     DELETE FROM "rate_limit_buckets" WHERE "expires_at" <= NOW()
   `;
   return Number(result);
