@@ -1,12 +1,39 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { requireOrganizerWrite } from "@/lib/auth";
+import { undoCheckIn } from "@/lib/checkin";
+import { parseJsonBody } from "@/lib/validation";
 
-export async function POST() {
+const undoSchema = z.object({
+  bookingId: z.string().min(1).max(100),
+  reason: z
+    .string()
+    .trim()
+    .min(3, "Please enter a reason (at least 3 characters).")
+    .max(300, "Reason must be 300 characters or fewer."),
+});
+
+export async function POST(req: Request) {
   const auth = await requireOrganizerWrite();
   if (!auth.ok) return auth.response;
 
-  return NextResponse.json(
-    { error: "Check-in undo endpoint will be implemented in Phase 6." },
-    { status: 501 }
-  );
+  const parsed = await parseJsonBody(req, undoSchema);
+  if (!parsed.ok) {
+    return NextResponse.json(
+      { error: parsed.error, details: parsed.details },
+      { status: parsed.status }
+    );
+  }
+
+  const result = await undoCheckIn({
+    bookingId: parsed.data.bookingId,
+    organizerId: auth.user.id,
+    reason: parsed.data.reason,
+  });
+
+  if (!result.ok) {
+    return NextResponse.json({ error: result.error }, { status: result.status });
+  }
+
+  return NextResponse.json(result);
 }
