@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { useState } from "react";
+import { useToast } from "./ToastProvider";
 
 export function LoginForm({ callbackUrl }: { callbackUrl: string }) {
   const router = useRouter();
+  const { pushToast } = useToast();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -35,6 +37,7 @@ export function LoginForm({ callbackUrl }: { callbackUrl: string }) {
         return;
       }
 
+      pushToast("success", "Signed in.");
       const safeCallback =
         callbackUrl.startsWith("/") && !callbackUrl.startsWith("//")
           ? callbackUrl
@@ -53,7 +56,7 @@ export function LoginForm({ callbackUrl }: { callbackUrl: string }) {
       {error && (
         <div
           role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
+          className="border-l-4 border-status-bad bg-status-bad-bg px-3.5 py-2.5 text-sm font-medium text-status-bad-text"
         >
           {error}
         </div>
@@ -62,7 +65,7 @@ export function LoginForm({ callbackUrl }: { callbackUrl: string }) {
       <div>
         <label
           htmlFor="login-email"
-          className="block text-sm font-medium text-slate-700"
+          className="block font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-muted"
         >
           Email
         </label>
@@ -74,7 +77,7 @@ export function LoginForm({ callbackUrl }: { callbackUrl: string }) {
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+          className="mt-1.5 block min-h-[46px] w-full rounded-[2px] border border-rule-strong bg-bg px-3.5 py-2.5 text-sm text-fg placeholder:text-muted/70 focus:border-vermilion focus:outline-none"
           placeholder="you@example.com"
         />
       </div>
@@ -82,7 +85,7 @@ export function LoginForm({ callbackUrl }: { callbackUrl: string }) {
       <div>
         <label
           htmlFor="login-password"
-          className="block text-sm font-medium text-slate-700"
+          className="block font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-muted"
         >
           Password
         </label>
@@ -94,23 +97,23 @@ export function LoginForm({ callbackUrl }: { callbackUrl: string }) {
           required
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+          className="mt-1.5 block min-h-[46px] w-full rounded-[2px] border border-rule-strong bg-bg px-3.5 py-2.5 text-sm text-fg focus:border-vermilion focus:outline-none"
         />
       </div>
 
       <button
         type="submit"
         disabled={submitting}
-        className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+        className="flex min-h-[48px] w-full items-center justify-center rounded-[2px] bg-vermilion px-4 py-3 text-sm font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover disabled:cursor-not-allowed disabled:opacity-60"
       >
         {submitting ? "Logging in..." : "Log in"}
       </button>
 
-      <p className="text-center text-sm text-slate-600">
+      <p className="border-t border-rule pt-4 text-sm text-muted">
         New here?{" "}
         <Link
           href="/signup"
-          className="font-medium text-indigo-700 hover:underline"
+          className="font-semibold text-fg underline underline-offset-4 hover:text-accent-text"
         >
           Create an attendee account
         </Link>

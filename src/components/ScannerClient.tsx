@@ -1,10 +1,14 @@
 "use client";
 
+import { AlertTriangle, WifiOff, XCircle } from "lucide-react";
 import Link from "next/link";
 import { Html5Qrcode } from "html5-qrcode";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatTimestampIST } from "@/lib/format";
+import { CheckmarkDraw } from "./CheckmarkDraw";
+import { DecodeText } from "./DecodeText";
 import type { OrganizerPermissionsView } from "./OrganizerDashboardClient";
+import { useToast } from "./ToastProvider";
 
 interface ScanResultView {
   verdict: "GREEN" | "YELLOW" | "RED";
@@ -45,8 +49,9 @@ export function ScannerClient({
 }: {
   permissions: OrganizerPermissionsView;
 }) {
+  const { pushToast } = useToast();
   const scannerRef = useRef<Html5Qrcode | null>(null);
-  // Synchronous lock ensures exactly ONE decode triggers ONE HTTP request.
+  // Synchronous lock ensures ONE decode triggers exactly ONE HTTP request.
   const scanLockedRef = useRef(false);
 
   const [cameraActive, setCameraActive] = useState(false);
@@ -55,7 +60,9 @@ export function ScannerClient({
   const [manualPayload, setManualPayload] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<ScanResultView | null>(null);
-  const [networkError, setNetworkError] = useState<NetworkErrorState | null>(null);
+  const [networkError, setNetworkError] = useState<NetworkErrorState | null>(
+    null
+  );
 
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchBookingRow[]>([]);
@@ -83,7 +90,6 @@ export function ScannerClient({
       inst.pause(true);
       setCameraPaused(true);
     } catch {
-      // Fallback: stop camera if pause is unsupported on a specific browser
       void stopCamera();
     }
   }, [stopCamera]);
@@ -95,7 +101,7 @@ export function ScannerClient({
         setResult({
           verdict: "RED",
           code: "FORBIDDEN",
-          message: "View-only demo organizer cannot perform check-ins.",
+          message: "Read-only demo organizer cannot check in tickets.",
         });
         return;
       }
@@ -113,11 +119,11 @@ export function ScannerClient({
           body: JSON.stringify({ mode: "qr", payload: trimmed }),
         });
 
-        // Distinguish server outages (5xx) from actual ticket verdicts (200/400/409).
+        // Keep 5xx outages strictly separate from valid/invalid ticket verdicts.
         if (res.status >= 500) {
           setNetworkError({
             message:
-              "Server error while checking this ticket. Do NOT turn the attendee away yet — tap Retry.",
+              "Server error while checking this ticket. Do not turn the attendee away — tap Retry.",
             payloadToRetry: trimmed,
           });
           return;
@@ -135,10 +141,9 @@ export function ScannerClient({
           });
         }
       } catch {
-        // Network error must NEVER display as GREEN valid or RED invalid!
         setNetworkError({
           message:
-            "Network error — could not reach the server. Check connection and tap Retry, or use the offline backup roster.",
+            "Network error — could not reach the server. Check connection and tap Retry, or use the offline roster.",
           payloadToRetry: trimmed,
         });
       } finally {
@@ -162,7 +167,6 @@ export function ScannerClient({
         { facingMode: "environment" },
         { fps: 10, qrbox: { width: 240, height: 240 } },
         (decodedText) => {
-          // Immediately ignore every subsequent frame until volunteer taps "Scan Next Ticket"
           if (scanLockedRef.current) return;
           scanLockedRef.current = true;
           pauseCameraAfterDecode();
@@ -181,7 +185,7 @@ export function ScannerClient({
       setCameraError(
         err instanceof Error
           ? `Camera unavailable: ${err.message}`
-          : "Could not access camera. Check HTTPS/permissions or use manual code entry."
+          : "Could not access camera. Check HTTPS/permissions or paste the code below."
       );
     }
   }, [pauseCameraAfterDecode, permissions.canWrite, submitQr]);
@@ -294,10 +298,11 @@ export function ScannerClient({
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
+        pushToast("info", `Check-in undone for ${bookingCode}.`);
         setResult({
           verdict: "YELLOW",
           code: "UNDONE",
-          message: `Check-in undone for ${bookingCode}. Audit logged.`,
+          message: `Check-in undone for ${bookingCode}.`,
         });
       } else if (res.status >= 500) {
         setNetworkError({
@@ -327,62 +332,84 @@ export function ScannerClient({
     }
   }
 
-  const verdictStyles: Record<ScanResultView["verdict"], string> = {
-    GREEN: "border-emerald-400 bg-emerald-50 text-emerald-950",
-    YELLOW: "border-amber-400 bg-amber-50 text-amber-950",
-    RED: "border-red-400 bg-red-50 text-red-950",
+  const verdictConfig: Record<
+    ScanResultView["verdict"],
+    { word: string; style: string }
+  > = {
+    GREEN: {
+      word: "VALID",
+      style: "border-status-ok bg-status-ok-bg text-status-ok-text",
+    },
+    YELLOW: {
+      word: "ALREADY USED",
+      style: "border-status-warn bg-status-warn-bg text-status-warn-text",
+    },
+    RED: {
+      word: "INVALID",
+      style: "border-status-bad bg-status-bad-bg text-status-bad-text",
+    },
   };
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-rule pb-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Venue Gate Scanner
-          </h1>
-          <p className="text-sm text-slate-600">
-            Scan signed QR tickets or verify by name/email after checking ID.
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+            Gate Entry
           </p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-fg">
+            Gate Scanner
+          </h1>
         </div>
         <Link
           href="/organizer"
-          className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          className="inline-flex min-h-[44px] items-center border border-rule-strong px-4 text-xs font-semibold uppercase tracking-[0.06em] text-fg hover:border-fg hover:bg-surface"
         >
-          Back to Dashboard
+          Dashboard
         </Link>
-      </div>
+      </header>
 
       {permissions.isDemoOrganizer && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <strong>View-only mode:</strong> Demo organizer cannot check in or
-          undo tickets. All write calls are blocked on the server.
+        <div
+          role="note"
+          className="border-l-4 border-status-warn bg-status-warn-bg px-4 py-3 text-sm text-status-warn-text"
+        >
+          <strong>Read-only demo:</strong> Check-in and undo are disabled and
+          blocked by the server.
         </div>
       )}
 
-      {/* Verifying indicator */}
+      {/* Verifying state */}
       {submitting && !result && !networkError && (
-        <section className="rounded-2xl border border-indigo-200 bg-indigo-50 p-5 text-center text-indigo-900">
-          <p className="text-sm font-semibold">Verifying ticket with server...</p>
+        <section className="border-l-4 border-rule-strong bg-surface p-5 text-sm font-semibold text-fg">
+          Checking ticket...
         </section>
       )}
 
-      {/* Network error (distinct from GREEN/YELLOW/RED ticket verdicts!) */}
+      {/* Network error — strictly neutral, never GREEN valid or RED invalid */}
       {networkError && (
         <section
           role="alert"
-          className="rounded-2xl border-2 border-slate-400 bg-slate-100 p-5 text-slate-900 shadow-sm"
+          className="border-2 border-rule-strong bg-surface p-5 text-fg"
         >
-          <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
-            Connection Issue · Not Verified
-          </p>
-          <p className="mt-1 text-base font-semibold">{networkError.message}</p>
-          <div className="mt-4 flex flex-wrap gap-2">
+          <div className="flex items-start gap-3">
+            <WifiOff aria-hidden="true" className="mt-0.5 h-8 w-8 shrink-0 text-fg" />
+            <div className="min-w-0 flex-1">
+              <p className="font-poster text-3xl uppercase leading-none text-fg">
+                Not Verified
+              </p>
+              <p className="mt-2 text-sm font-medium leading-snug text-fg">
+                {networkError.message}
+              </p>
+            </div>
+          </div>
+          <div className="mt-5 flex flex-col gap-2 sm:flex-row">
             {networkError.payloadToRetry && (
               <button
                 type="button"
                 disabled={submitting}
                 onClick={() => void submitQr(networkError.payloadToRetry!)}
-                className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                className="min-h-[52px] flex-1 rounded-[2px] bg-vermilion px-5 text-sm font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover"
               >
                 Retry Verification
               </button>
@@ -390,7 +417,7 @@ export function ScannerClient({
             <button
               type="button"
               onClick={handleScanNextTicket}
-              className="rounded-lg border border-slate-400 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+              className="min-h-[52px] flex-1 border border-rule-strong bg-bg px-5 text-sm font-semibold uppercase tracking-[0.05em] text-fg hover:border-fg"
             >
               Scan Next Ticket
             </button>
@@ -398,64 +425,91 @@ export function ScannerClient({
         </section>
       )}
 
-      {/* Verdict banner — stays on screen until volunteer taps "Scan Next Ticket" */}
+      {/* Instant full-width verdict banner (stays locked until "Scan Next Ticket") */}
       {result && (
         <section
           role="status"
-          className={`rounded-2xl border-2 p-5 shadow-sm ${verdictStyles[result.verdict]}`}
+          className={`border-2 p-5 sm:p-6 ${verdictConfig[result.verdict].style}`}
         >
-          <p className="text-xs font-bold uppercase tracking-wider">
-            {result.verdict} · {result.code}
-          </p>
-          <p className="mt-1 text-xl font-bold">{result.message}</p>
+          <div className="flex items-start gap-3.5">
+            {result.verdict === "GREEN" ? (
+              <CheckmarkDraw className="mt-0.5 h-10 w-10" />
+            ) : result.verdict === "YELLOW" ? (
+              <AlertTriangle aria-hidden="true" className="mt-0.5 h-10 w-10 shrink-0" />
+            ) : (
+              <XCircle aria-hidden="true" className="mt-0.5 h-10 w-10 shrink-0" />
+            )}
+            <div className="min-w-0 flex-1">
+              {result.code.replaceAll("_", " ") !==
+                verdictConfig[result.verdict].word && (
+                <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] opacity-85">
+                  {result.code}
+                </p>
+              )}
+              <h2 className="mt-0.5 font-poster text-4xl uppercase leading-[0.92] sm:text-5xl">
+                {verdictConfig[result.verdict].word}
+              </h2>
+              <p className="mt-2 text-sm font-medium">{result.message}</p>
+            </div>
+          </div>
+
           {result.booking && (
-            <dl className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
+            <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-2 border-t border-current/25 pt-4 text-sm sm:grid-cols-3">
               <div>
-                <dt className="text-xs opacity-70">Attendee</dt>
+                <dt className="font-mono text-[10px] uppercase tracking-[0.12em] opacity-75">
+                  Attendee
+                </dt>
                 <dd className="font-semibold">{result.booking.attendeeName}</dd>
               </div>
               <div>
-                <dt className="text-xs opacity-70">Booking / Seat</dt>
-                <dd className="font-mono font-semibold">
-                  {result.booking.bookingCode} ·{" "}
-                  {result.booking.seatLabel ?? `#${result.booking.originalSeatNumber}`}
+                <dt className="font-mono text-[10px] uppercase tracking-[0.12em] opacity-75">
+                  Booking / Seat
+                </dt>
+                <dd className="flex flex-wrap items-baseline gap-x-2 font-mono font-semibold tabular-nums">
+                  <span className="whitespace-nowrap">
+                    <DecodeText text={result.booking.bookingCode} />
+                  </span>
+                  <span className="whitespace-nowrap">
+                    {result.booking.seatLabel ??
+                      `#${result.booking.originalSeatNumber}`}
+                  </span>
                 </dd>
               </div>
               {result.booking.checkedInAt && (
                 <div className="col-span-2 sm:col-span-1">
-                  <dt className="text-xs opacity-70">Checked in</dt>
-                  <dd className="font-semibold">
+                  <dt className="font-mono text-[10px] uppercase tracking-[0.12em] opacity-75">
+                    Checked In
+                  </dt>
+                  <dd className="font-semibold tabular-nums">
                     {formatTimestampIST(result.booking.checkedInAt)}
                     {result.booking.checkedInByName
-                      ? ` by ${result.booking.checkedInByName}`
+                      ? ` · ${result.booking.checkedInByName}`
                       : ""}
                   </dd>
                 </div>
               )}
             </dl>
           )}
-          <div className="mt-4">
-            <button
-              type="button"
-              onClick={handleScanNextTicket}
-              className="w-full rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 sm:w-auto"
-            >
-              Scan Next Ticket
-            </button>
-          </div>
+
+          {/* Big one-handed button */}
+          <button
+            type="button"
+            onClick={handleScanNextTicket}
+            className="mt-5 flex min-h-[54px] w-full items-center justify-center rounded-[2px] bg-vermilion px-5 text-base font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover"
+          >
+            Scan Next Ticket
+          </button>
         </section>
       )}
 
-      {/* Camera QR scanner */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      {/* Camera scanner */}
+      <section className="border-t border-rule pt-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-bold text-slate-900">
-              Camera QR Scanner
-            </h2>
+            <h2 className="text-sm font-semibold text-fg">Camera QR Scanner</h2>
             {cameraActive && cameraPaused && (
-              <p className="text-xs font-medium text-amber-700">
-                Paused after scan — tap &ldquo;Scan Next Ticket&rdquo; to resume.
+              <p className="text-xs text-status-warn-text">
+                Paused after scan. Tap &ldquo;Scan Next Ticket&rdquo; to resume.
               </p>
             )}
           </div>
@@ -464,17 +518,17 @@ export function ScannerClient({
               type="button"
               disabled={!permissions.canWrite}
               onClick={startCamera}
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
+              className="min-h-[44px] rounded-[2px] bg-vermilion px-4 text-xs font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover disabled:cursor-not-allowed disabled:opacity-40"
             >
               Start Camera
             </button>
           ) : (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {cameraPaused && (
                 <button
                   type="button"
                   onClick={handleScanNextTicket}
-                  className="rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                  className="min-h-[44px] rounded-[2px] bg-vermilion px-4 text-xs font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover"
                 >
                   Scan Next Ticket
                 </button>
@@ -482,7 +536,7 @@ export function ScannerClient({
               <button
                 type="button"
                 onClick={stopCamera}
-                className="rounded-lg border border-red-300 bg-white px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                className="min-h-[44px] border border-status-bad px-4 text-xs font-semibold uppercase tracking-[0.05em] text-status-bad-text hover:bg-status-bad-bg"
               >
                 Stop Camera
               </button>
@@ -492,11 +546,13 @@ export function ScannerClient({
 
         <div
           id={SCANNER_ELEMENT_ID}
-          className="mt-4 overflow-hidden rounded-xl bg-slate-100"
+          className="mt-4 overflow-hidden border border-rule bg-surface"
         />
 
         {cameraError && (
-          <p className="mt-3 text-xs font-medium text-red-700">{cameraError}</p>
+          <p className="mt-3 text-xs font-medium text-status-bad-text">
+            {cameraError}
+          </p>
         )}
 
         <form
@@ -514,12 +570,12 @@ export function ScannerClient({
             onChange={(e) => setManualPayload(e.target.value)}
             placeholder="Paste QR token payload (tb1.xxx.yyy)"
             disabled={!permissions.canWrite}
-            className="flex-1 rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs disabled:bg-slate-100"
+            className="min-h-[46px] flex-1 rounded-[2px] border border-rule-strong bg-bg px-3 font-mono text-xs text-fg placeholder:text-muted/70 disabled:opacity-50"
           />
           <button
             type="submit"
             disabled={!permissions.canWrite || submitting || !manualPayload.trim()}
-            className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
+            className="min-h-[46px] border border-rule-strong bg-surface px-5 text-xs font-semibold uppercase tracking-[0.06em] text-fg hover:border-fg disabled:cursor-not-allowed disabled:opacity-40"
           >
             Verify Code
           </button>
@@ -527,13 +583,12 @@ export function ScannerClient({
       </section>
 
       {/* Manual search & ID check */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="text-sm font-bold text-slate-900">
-          Manual Check-In (Name / Email / Booking ID)
+      <section className="border-t border-rule pt-5">
+        <h2 className="text-sm font-semibold text-fg">
+          Manual Check-In (After ID Check)
         </h2>
-        <p className="mt-1 text-xs text-slate-500">
-          Use when a phone battery dies or QR won&apos;t scan. Always verify
-          physical college/government ID first.
+        <p className="mt-1 text-xs text-muted">
+          Use when a phone battery dies or a QR will not scan.
         </p>
 
         <form onSubmit={handleSearch} className="mt-3 flex gap-2">
@@ -543,41 +598,41 @@ export function ScannerClient({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={
               permissions.canSeeUnmaskedEmails
-                ? "Search attendee name, email, or TB27-..."
-                : "Search attendee name or TB27-..."
+                ? "Name, email, or TB27-..."
+                : "Name or TB27-..."
             }
-            className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            className="min-h-[46px] flex-1 rounded-[2px] border border-rule-strong bg-bg px-3 text-sm text-fg placeholder:text-muted/70"
           />
           <button
             type="submit"
             disabled={searching}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+            className="min-h-[46px] border border-rule-strong bg-surface px-4 text-xs font-semibold uppercase tracking-[0.06em] text-fg hover:border-fg"
           >
-            {searching ? "Searching..." : "Search"}
+            {searching ? "..." : "Search"}
           </button>
         </form>
 
         {searchResults.length > 0 && (
-          <div className="mt-4 divide-y divide-slate-100 rounded-xl border border-slate-200">
+          <div className="mt-4 divide-y divide-rule border border-rule bg-surface">
             {searchResults.map((row) => (
               <div
                 key={row.id}
                 className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
               >
-                <div>
-                  <p className="font-semibold text-slate-900">
+                <div className="min-w-0">
+                  <p className="font-semibold text-fg">
                     {row.attendee.name}{" "}
-                    <span className="font-mono text-xs text-indigo-700">
+                    <span className="font-mono text-xs text-accent-text">
                       ({row.bookingCode})
                     </span>
                   </p>
-                  <p className="font-mono text-xs text-slate-600">
-                    {row.attendee.email} · {row.status} · Seat{" "}
+                  <p className="break-all font-mono text-xs text-muted">
+                    {row.attendee.email} · {row.status} ·{" "}
                     {row.seatLabel ?? `#${row.originalSeatNumber}`}
                   </p>
                   {row.checkedInAt && (
-                    <p className="text-xs font-medium text-amber-800">
-                      Checked in {formatTimestampIST(row.checkedInAt)} by{" "}
+                    <p className="mt-0.5 text-xs font-medium text-status-warn-text tabular-nums">
+                      Checked in {formatTimestampIST(row.checkedInAt)} ·{" "}
                       {row.checkedInByName ?? "Organizer"}
                     </p>
                   )}
@@ -588,7 +643,7 @@ export function ScannerClient({
                       type="button"
                       disabled={!permissions.canWrite || submitting}
                       onClick={() => handleManualCheckIn(row.id)}
-                      className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
+                      className="min-h-[44px] border border-status-ok bg-status-ok-bg px-3.5 text-xs font-semibold text-status-ok-text disabled:opacity-40"
                     >
                       Check In
                     </button>
@@ -598,7 +653,7 @@ export function ScannerClient({
                       type="button"
                       disabled={!permissions.canWrite || submitting}
                       onClick={() => handleUndo(row.id, row.bookingCode)}
-                      className="rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="min-h-[44px] border border-status-bad bg-status-bad-bg px-3.5 text-xs font-semibold text-status-bad-text disabled:opacity-40"
                     >
                       Undo
                     </button>

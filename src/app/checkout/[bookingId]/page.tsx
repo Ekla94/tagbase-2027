@@ -20,16 +20,19 @@ export default async function CheckoutPage({
   const res = await getBookingDetailForViewer(bookingId, user);
   if (!res.ok) {
     return (
-      <main className="mx-auto max-w-xl px-4 py-16 text-center">
-        <div className="rounded-2xl border border-red-200 bg-white p-8 shadow-sm">
-          <h1 className="text-2xl font-bold text-red-700">
-            {res.status === 404 ? "Booking Not Found" : "403 — Forbidden"}
+      <main className="mx-auto max-w-xl px-4 py-16">
+        <div className="border-l-4 border-status-bad bg-surface p-6 sm:p-8">
+          <p className="font-mono text-xs uppercase tracking-[0.14em] text-status-bad-text">
+            {res.status === 404 ? "404 · Not Found" : "403 · Forbidden"}
+          </p>
+          <h1 className="mt-2 font-poster text-3xl uppercase text-fg">
+            {res.status === 404 ? "Booking not found" : "Access denied"}
           </h1>
           <Link
             href="/"
-            className="mt-6 inline-block rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white"
+            className="mt-6 inline-flex min-h-[44px] items-center rounded-[2px] bg-vermilion px-4 py-2 text-sm font-bold uppercase tracking-[0.05em] text-vermilion-ink hover:bg-vermilion-hover"
           >
-            Back to event page
+            Back to event
           </Link>
         </div>
       </main>
@@ -37,7 +40,7 @@ export default async function CheckoutPage({
   }
 
   return (
-    <main className="mx-auto max-w-lg px-4 py-10">
+    <main className="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-10">
       <CheckoutClient
         initialBooking={{
           id: res.booking.id,

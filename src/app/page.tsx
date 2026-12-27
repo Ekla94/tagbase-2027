@@ -1,9 +1,13 @@
 import Link from "next/link";
 import { LiveSeatCountsView } from "@/components/LiveSeatCounts";
 import { ReserveButton } from "@/components/ReserveButton";
+import { TicketStub } from "@/components/TicketStub";
+import {
+  formatPosterDateIST,
+  formatPosterTimeIST,
+} from "@/components/ui-format";
 import { getCurrentUser } from "@/lib/auth";
 import {
-  EVENT_DESCRIPTION,
   EVENT_NAME,
   EVENT_SLUG,
   EVENT_STARTS_AT_ISO,
@@ -13,7 +17,7 @@ import {
   TOTAL_SEATS,
 } from "@/lib/constants";
 import { prisma } from "@/lib/db";
-import { formatDateTimeIST, formatINRFromPaise } from "@/lib/format";
+import { formatINRFromPaise } from "@/lib/format";
 import {
   canReserveSeat,
   canViewOrganizerDashboard,
@@ -29,10 +33,8 @@ export default async function HomePage() {
   ]);
 
   const counts = event?.counts;
-
   const isAttendee = Boolean(user && canReserveSeat(user.role));
 
-  // Check if the logged-in attendee already has an active PENDING or CONFIRMED booking
   const activeBooking =
     user && event && isAttendee
       ? await prisma.booking.findFirst({
@@ -53,117 +55,186 @@ export default async function HomePage() {
     counts && !soldOut && counts.available === 0 && counts.held > 0
   );
 
-  return (
-    <main className="mx-auto flex min-h-[calc(100vh-61px)] max-w-3xl flex-col justify-center px-4 py-10 sm:px-6 sm:py-12">
-      <span className="mb-3 inline-flex w-fit items-center rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">
-        VIT Vellore · College Fest Ticketing
-      </span>
-      <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-5xl">
-        {EVENT_NAME}
-      </h1>
-      <p className="mt-4 text-sm text-slate-600 sm:text-base">
-        {EVENT_DESCRIPTION}
-      </p>
+  const dateLabel = formatPosterDateIST(EVENT_STARTS_AT_ISO);
+  const timeLabel = formatPosterTimeIST(EVENT_STARTS_AT_ISO);
+  const priceLabel = formatINRFromPaise(TICKET_PRICE_PAISE);
 
-      <dl className="mt-7 grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-2 sm:p-6">
-        <div>
-          <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
-            Date &amp; Time
-          </dt>
-          <dd className="mt-1 text-sm font-semibold text-slate-900">
-            {formatDateTimeIST(EVENT_STARTS_AT_ISO)}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
-            Venue
-          </dt>
-          <dd className="mt-1 text-sm font-semibold text-slate-900">
-            {EVENT_VENUE}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
-            Ticket Price
-          </dt>
-          <dd className="mt-1 text-sm font-semibold text-slate-900">
-            {formatINRFromPaise(TICKET_PRICE_PAISE)} · {HOLD_MINUTES}-min seat
-            hold
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
-            Capacity
-          </dt>
-          <dd className="mt-1 text-sm font-semibold text-slate-900">
-            {TOTAL_SEATS} seats total · 1 ticket per user
-          </dd>
-        </div>
-      </dl>
-
-      {counts && <LiveSeatCountsView initialCounts={counts} />}
-
-      <div className="mt-6 flex flex-wrap items-start gap-3">
-        {user ? (
-          <>
-            {activeBooking?.status === "CONFIRMED" ? (
-              <Link
-                href="/tickets"
-                className="w-full rounded-xl bg-emerald-600 px-5 py-2.5 text-center text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 sm:w-auto"
-              >
-                View My Ticket ({activeBooking.bookingCode})
-              </Link>
-            ) : activeBooking?.status === "PENDING" ? (
-              <Link
-                href={`/checkout/${activeBooking.id}`}
-                className="w-full rounded-xl bg-amber-600 px-5 py-2.5 text-center text-sm font-semibold text-white shadow-sm hover:bg-amber-700 sm:w-auto"
-              >
-                Resume Checkout ({activeBooking.bookingCode})
-              </Link>
-            ) : isAttendee ? (
-              <ReserveButton
-                disabled={soldOut || allHeld}
-                disabledLabel={
-                  soldOut
-                    ? "Sold Out"
-                    : allHeld
-                      ? "All Seats Currently Held"
-                      : undefined
-                }
-              />
-            ) : null}
-
-            {canViewOrganizerDashboard(user.role) && (
-              <Link
-                href="/organizer"
-                className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-center text-sm font-semibold text-slate-800 hover:bg-slate-50 sm:w-auto"
-              >
-                Open Organizer Dashboard
-              </Link>
-            )}
-
-            <p className="w-full text-xs text-slate-500">
-              Signed in as <strong>{user.name}</strong> ({user.role}).
-              {!isAttendee &&
-                " Staff/organizer accounts cannot reserve attendee seats."}
-            </p>
-          </>
-        ) : (
-          <>
-            <Link
-              href="/signup"
-              className="w-full rounded-xl bg-indigo-600 px-5 py-2.5 text-center text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 sm:w-auto"
-            >
-              Sign up to Reserve
-            </Link>
-            <Link
-              href="/login"
-              className="w-full rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-center text-sm font-semibold text-slate-800 hover:bg-slate-50 sm:w-auto"
-            >
-              Log in
-            </Link>
-          </>
+  const ticketStubAction = user ? (
+    activeBooking?.status === "CONFIRMED" ? (
+      <div className="space-y-2">
+        <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-status-ok">
+          Confirmed
+        </p>
+        <Link
+          href="/tickets"
+          className="flex min-h-[48px] w-full items-center justify-center rounded-[2px] bg-vermilion px-4 py-3 text-center text-sm font-bold uppercase tracking-[0.05em] text-vermilion-ink hover:bg-vermilion-hover"
+        >
+          View Ticket
+        </Link>
+        <p className="font-mono text-xs text-ticket-muted tabular-nums">
+          {activeBooking.bookingCode}
+        </p>
+      </div>
+    ) : activeBooking?.status === "PENDING" ? (
+      <div className="space-y-2">
+        <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ticket-muted">
+          Hold Active
+        </p>
+        <Link
+          href={`/checkout/${activeBooking.id}`}
+          className="flex min-h-[48px] w-full items-center justify-center rounded-[2px] bg-vermilion px-4 py-3 text-center text-sm font-bold uppercase tracking-[0.05em] text-vermilion-ink hover:bg-vermilion-hover"
+        >
+          Resume Pay
+        </Link>
+        <p className="font-mono text-xs text-ticket-muted tabular-nums">
+          {activeBooking.bookingCode}
+        </p>
+      </div>
+    ) : isAttendee ? (
+      <ReserveButton
+        disabled={soldOut || allHeld}
+        disabledLabel={soldOut ? "Sold Out" : allHeld ? "All Held" : undefined}
+      />
+    ) : (
+      <div className="space-y-2">
+        <p className="text-xs font-medium leading-snug text-ticket-muted">
+          Staff accounts cannot reserve attendee seats.
+        </p>
+        {canViewOrganizerDashboard(user.role) && (
+          <Link
+            href="/organizer"
+            className="flex min-h-[48px] w-full items-center justify-center rounded-[2px] bg-vermilion px-4 py-3 text-center text-xs font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover"
+          >
+            Open Organizer
+          </Link>
         )}
+      </div>
+    )
+  ) : (
+    <div className="space-y-2">
+      <Link
+        href="/signup"
+        className="flex min-h-[48px] w-full items-center justify-center rounded-[2px] bg-vermilion px-4 py-3 text-center text-sm font-bold uppercase tracking-[0.05em] text-vermilion-ink hover:bg-vermilion-hover"
+      >
+        Get Ticket
+      </Link>
+      <Link
+        href="/login"
+        className="flex min-h-[44px] w-full items-center justify-center border border-ticket-fg px-3 py-2 text-center text-xs font-semibold uppercase tracking-[0.06em] text-ticket-fg hover:bg-ticket"
+      >
+        Log in
+      </Link>
+    </div>
+  );
+
+  return (
+    <main className="mx-auto max-w-6xl px-4 pb-10 pt-4 sm:px-6 sm:pt-5">
+      {/* Gig-poster masthead: headline only — date/venue/price live ONCE inside the ticket stub */}
+      <header className="border-b border-rule pb-4 sm:pb-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted sm:text-[11px]">
+          <span>{EVENT_VENUE}</span>
+          <span className="tabular-nums">{TOTAL_SEATS} Seats</span>
+        </div>
+
+        <h1 className="mt-2 font-poster text-[clamp(3rem,12vw,7rem)] uppercase leading-[0.86] tracking-[-0.01em] text-fg sm:mt-2.5">
+          {EVENT_NAME}
+        </h1>
+      </header>
+
+      {/* Balanced asymmetric layout: ticket + plain steps (left) | live counts + compact map (right) */}
+      <div className="mt-5 grid min-w-0 gap-8 sm:mt-6 lg:grid-cols-[1.3fr_0.85fr] lg:items-start lg:gap-10">
+        <section aria-label="Event ticket" className="min-w-0 space-y-6">
+          <TicketStub
+            eyebrow="ADMIT ONE"
+            title={EVENT_NAME}
+            subtitle={EVENT_VENUE}
+            seatLabel="PRICE"
+            seatDisplay={priceLabel}
+            stub={ticketStubAction}
+            stubCaption="1 per person · Auto seat"
+          >
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-2.5 text-xs sm:grid-cols-3">
+              <div>
+                <dt className="font-mono text-[10px] uppercase tracking-[0.12em] text-ticket-muted">
+                  Date
+                </dt>
+                <dd className="mt-0.5 font-semibold text-ticket-fg tabular-nums">
+                  {dateLabel}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-mono text-[10px] uppercase tracking-[0.12em] text-ticket-muted">
+                  Time
+                </dt>
+                <dd className="mt-0.5 font-semibold text-ticket-fg tabular-nums">
+                  {timeLabel}
+                </dd>
+              </div>
+              <div className="col-span-2 sm:col-span-1">
+                <dt className="font-mono text-[10px] uppercase tracking-[0.12em] text-ticket-muted">
+                  Hold Time
+                </dt>
+                <dd className="mt-0.5 font-mono font-semibold text-ticket-fg tabular-nums">
+                  {HOLD_MINUTES} min
+                </dd>
+              </div>
+            </dl>
+          </TicketStub>
+
+          {/* Plain human steps (zero technical jargon) */}
+          <ol className="grid grid-cols-1 gap-4 border-t border-rule pt-5 text-sm sm:grid-cols-3">
+            <li>
+              <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted">
+                Step 1
+              </p>
+              <p className="mt-1 font-semibold text-fg">Reserve a seat</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-muted">
+                You get {HOLD_MINUTES} minutes to finish paying. Closing the
+                window keeps your hold.
+              </p>
+            </li>
+            <li>
+              <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted">
+                Step 2
+              </p>
+              <p className="mt-1 font-semibold text-fg">Pay {priceLabel}</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-muted">
+                Complete checkout in Razorpay Test Mode using UPI or a test
+                card.
+              </p>
+            </li>
+            <li>
+              <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted">
+                Step 3
+              </p>
+              <p className="mt-1 font-semibold text-fg">Show your QR</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-muted">
+                Download your pass from My Tickets and scan it at the door.
+              </p>
+            </li>
+          </ol>
+
+          {/* Thin-rule event rules strip fills desktop balance cleanly with real facts only */}
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-rule pt-4 font-mono text-[11px] uppercase tracking-[0.1em] text-muted">
+            <span>Razorpay Test Mode</span>
+            <span>One ticket per account</span>
+            {user && (
+              <span className="text-fg">
+                Signed in: {user.name} ({user.role})
+              </span>
+            )}
+          </div>
+        </section>
+
+        <aside aria-label="Live seat availability">
+          {counts ? (
+            <LiveSeatCountsView initialCounts={counts} />
+          ) : (
+            <p className="border-t border-rule pt-4 text-sm text-muted">
+              Seat counts are temporarily unavailable.
+            </p>
+          )}
+        </aside>
       </div>
     </main>
   );

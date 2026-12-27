@@ -6,6 +6,11 @@ import Script from "next/script";
 import { useEffect, useMemo, useState } from "react";
 import { EVENT_NAME, TICKET_PRICE_PAISE } from "@/lib/constants";
 import { formatINRFromPaise } from "@/lib/format";
+import { CheckmarkDraw } from "./CheckmarkDraw";
+import { DecodeText } from "./DecodeText";
+import { OdometerNumber } from "./OdometerNumber";
+import { TicketStub } from "./TicketStub";
+import { useToast } from "./ToastProvider";
 
 interface RazorpayHandlerResponse {
   razorpay_order_id: string;
@@ -15,7 +20,10 @@ interface RazorpayHandlerResponse {
 
 interface RazorpayInstance {
   open(): void;
-  on(event: "payment.failed", handler: (resp: { error?: { description?: string } }) => void): void;
+  on(
+    event: "payment.failed",
+    handler: (resp: { error?: { description?: string } }) => void
+  ): void;
 }
 
 declare global {
@@ -44,14 +52,15 @@ export function CheckoutClient({
   initialBooking: CheckoutBookingView;
 }) {
   const router = useRouter();
+  const { pushToast } = useToast();
   const [booking, setBooking] = useState(initialBooking);
   const [sdkReady, setSdkReady] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [verifying, setVerifying] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Compute server-client clock skew once so countdown matches database time across refreshes
   const clockOffsetMs = useMemo(() => {
     return Date.parse(initialBooking.serverTime) - Date.now();
   }, [initialBooking.serverTime]);
@@ -75,7 +84,6 @@ export function CheckoutClient({
     return () => window.clearInterval(timer);
   }, [booking.holdExpiresAt, booking.status, clockOffsetMs]);
 
-  // Lightly poll booking status so if the user paid and a webhook confirmed in background, UI updates
   useEffect(() => {
     if (booking.status !== "PENDING" && booking.status !== "REFUND_REQUIRED") {
       return;
@@ -106,6 +114,7 @@ export function CheckoutClient({
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
   const ss = String(secondsLeft % 60).padStart(2, "0");
   const isExpired = booking.status === "PENDING" && secondsLeft <= 0;
+  const effectiveStatus = isExpired ? "EXPIRED" : booking.status;
 
   async function handlePay() {
     setError(null);
@@ -118,7 +127,9 @@ export function CheckoutClient({
       });
       const orderData = await orderRes.json().catch(() => ({}));
       if (!orderRes.ok) {
-        setError(orderData.error ?? "Could not start payment order.");
+        const msg = orderData.error ?? "Could not start payment order.";
+        setError(msg);
+        pushToast("error", msg);
         return;
       }
 
@@ -138,61 +149,72 @@ export function CheckoutClient({
           name: booking.attendeeName,
           email: booking.attendeeEmail,
         },
-        theme: { color: "#4f46e5" },
+        theme: { color: "#ff4d1f" },
         modal: {
           ondismiss: () => {
-            // Closing checkout keeps the hold active until expiry or explicit Cancel!
             setMessage(
-              "Checkout closed. Your seat hold is still active until the timer hits 00:00."
+              "Checkout closed. Your seat hold stays active until 00:00."
             );
           },
         },
         handler: async (response: RazorpayHandlerResponse) => {
+          setVerifying(true);
           setMessage("Verifying payment with the server...");
-          const verifyRes = await fetch("/api/payments/verify", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              bookingId: booking.id,
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
-            }),
-          });
-          const verifyData = await verifyRes.json().catch(() => ({}));
-          if (verifyRes.ok) {
-            setBooking((prev) => ({
-              ...prev,
-              status: verifyData.bookingStatus ?? "CONFIRMED",
-              hasTicket: true,
-            }));
-            setMessage(verifyData.message ?? "Payment verified and confirmed!");
-            router.refresh();
-          } else {
-            setError(
-              verifyData.message ??
-                verifyData.error ??
-                "Verification pending — webhook/reconciliation will update this automatically."
-            );
-            if (verifyData.bookingStatus) {
+          try {
+            const verifyRes = await fetch("/api/payments/verify", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                bookingId: booking.id,
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              }),
+            });
+            const verifyData = await verifyRes.json().catch(() => ({}));
+            if (verifyRes.ok) {
               setBooking((prev) => ({
                 ...prev,
-                status: verifyData.bookingStatus,
+                status: verifyData.bookingStatus ?? "CONFIRMED",
+                hasTicket: true,
               }));
+              setMessage(
+                verifyData.message ?? "Payment verified and confirmed."
+              );
+              pushToast("success", "Ticket confirmed.");
+              router.refresh();
+            } else {
+              const msg =
+                verifyData.message ??
+                verifyData.error ??
+                "Verification pending — webhook/reconciliation will update this automatically.";
+              setError(msg);
+              if (verifyData.bookingStatus) {
+                setBooking((prev) => ({
+                  ...prev,
+                  status: verifyData.bookingStatus,
+                }));
+              }
             }
+          } finally {
+            setVerifying(false);
           }
         },
       });
 
       rzp.on("payment.failed", (resp) => {
-        setError(
-          `Payment failed${resp.error?.description ? `: ${resp.error.description}` : ""}. Your seat hold stays active until the timer ends so you can retry.`
-        );
+        const msg = `Payment failed${
+          resp.error?.description ? `: ${resp.error.description}` : ""
+        }. Your hold stays active until the timer ends so you can retry.`;
+        setError(msg);
+        pushToast("error", "Payment failed. You can retry before the hold expires.");
       });
 
       rzp.open();
     } catch {
-      setError("Network error while opening checkout. Your seat hold is safe.");
+      const msg = "Network error while opening checkout. Your seat hold is safe.";
+      setError(msg);
+      pushToast("error", msg);
     } finally {
       setBusy(false);
     }
@@ -208,7 +230,9 @@ export function CheckoutClient({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error ?? "Could not cancel booking.");
+        const msg = data.error ?? "Could not cancel booking.";
+        setError(msg);
+        pushToast("error", msg);
         return;
       }
       setBooking((prev) => ({
@@ -217,195 +241,246 @@ export function CheckoutClient({
         seatLabel: null,
       }));
       setMessage("Booking cancelled and seat released.");
+      pushToast("info", "Hold cancelled and seat released.");
       router.refresh();
     } catch {
       setError("Network error while cancelling.");
+      pushToast("error", "Network error while cancelling.");
     } finally {
       setCancelling(false);
     }
   }
 
-  const effectiveStatus = isExpired ? "EXPIRED" : booking.status;
+  const priceLabel = formatINRFromPaise(TICKET_PRICE_PAISE);
+  const badgeStyle: Record<string, string> = {
+    PENDING: "border-status-warn text-status-warn-text bg-status-warn-bg",
+    CONFIRMED: "border-status-ok text-status-ok-text bg-status-ok-bg",
+    EXPIRED: "border-rule-strong text-muted bg-surface",
+    CANCELLED: "border-rule-strong text-muted bg-surface",
+    FAILED: "border-status-bad text-status-bad-text bg-status-bad-bg",
+    REFUND_REQUIRED: "border-status-warn text-status-warn-text bg-status-warn-bg",
+    REFUNDED: "border-rule-strong text-fg bg-surface",
+    SOLD_OUT: "border-status-bad text-status-bad-text bg-status-bad-bg",
+    ALL_SEATS_HELD: "border-status-warn text-status-warn-text bg-status-warn-bg",
+  };
+
+  const seatDisplay = booking.seatLabel ?? `#${booking.originalSeatNumber}`;
+
+  const stubContent =
+    effectiveStatus === "PENDING" ? (
+      <div className="space-y-2.5">
+        <button
+          type="button"
+          onClick={handlePay}
+          disabled={busy || verifying || !sdkReady}
+          className="flex min-h-[48px] w-full items-center justify-center rounded-[2px] bg-vermilion px-4 py-3 text-sm font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover disabled:cursor-not-allowed disabled:bg-ticket-rule disabled:text-ticket-muted"
+        >
+          {verifying
+            ? "Verifying..."
+            : busy
+              ? "Opening..."
+              : `Pay ${priceLabel}`}
+        </button>
+        <button
+          type="button"
+          onClick={handleCancel}
+          disabled={cancelling || busy || verifying}
+          className="flex min-h-[44px] w-full items-center justify-center border border-ticket-fg px-3 py-2 text-xs font-semibold uppercase tracking-[0.06em] text-ticket-fg hover:bg-ticket disabled:opacity-50"
+        >
+          {cancelling ? "Cancelling..." : "Cancel Hold"}
+        </button>
+      </div>
+    ) : effectiveStatus === "CONFIRMED" ? (
+      <div className="space-y-3 text-center">
+        <div className="flex justify-center text-status-ok">
+          <CheckmarkDraw className="h-9 w-9" />
+        </div>
+        <p className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-ticket-fg">
+          Paid &amp; Issued
+        </p>
+        <Link
+          href="/tickets"
+          className="flex min-h-[48px] w-full items-center justify-center rounded-[2px] bg-vermilion px-4 py-2.5 text-xs font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover"
+        >
+          View QR Pass
+        </Link>
+      </div>
+    ) : (
+      <div className="space-y-2.5 text-center">
+        <p className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-ticket-muted">
+          No Active Hold
+        </p>
+        <Link
+          href={
+            effectiveStatus === "REFUND_REQUIRED" ||
+            effectiveStatus === "REFUNDED"
+              ? "/tickets"
+              : "/"
+          }
+          className="flex min-h-[44px] w-full items-center justify-center rounded-[2px] bg-vermilion px-4 py-2.5 text-xs font-bold uppercase tracking-[0.06em] text-vermilion-ink hover:bg-vermilion-hover"
+        >
+          {effectiveStatus === "REFUND_REQUIRED" ||
+          effectiveStatus === "REFUNDED"
+            ? "View Status"
+            : "Back to Event"}
+        </Link>
+      </div>
+    );
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+    <div className="space-y-6">
       <Script
         src="https://checkout.razorpay.com/v1/checkout.js"
         strategy="afterInteractive"
         onLoad={() => setSdkReady(true)}
       />
 
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-rule pb-4">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-indigo-700">
-            Razorpay Test Mode Checkout
+          <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
+            Checkout · Razorpay Test Mode
           </p>
-          <h1 className="mt-1 text-2xl font-bold text-slate-900">
-            Booking {booking.bookingCode}
+          <h1 className="mt-1 font-poster text-4xl uppercase leading-[0.9] text-fg sm:text-5xl">
+            <DecodeText text={booking.bookingCode} />
           </h1>
         </div>
-        <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700">
-          {effectiveStatus}
+        <span
+          className={`inline-flex items-center border px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] ${
+            badgeStyle[effectiveStatus] ?? badgeStyle.EXPIRED
+          }`}
+        >
+          {verifying ? "PAYING" : effectiveStatus}
         </span>
       </div>
 
-      <dl className="mt-6 grid grid-cols-2 gap-4 rounded-xl bg-slate-50 p-4 text-sm">
+      {/* Large odometer countdown (collapsible once hold is no longer PENDING) */}
+      <div
+        className="tb-collapse"
+        data-collapsed={effectiveStatus !== "PENDING" ? "true" : "false"}
+      >
         <div>
-          <dt className="text-xs text-slate-500">Seat</dt>
-          <dd className="font-semibold text-slate-900">
-            {booking.seatLabel ?? `#${booking.originalSeatNumber} (released)`}
-          </dd>
+          <section
+            aria-label="Seat hold countdown"
+            className="flex flex-wrap items-center justify-between gap-4 border-l-4 border-vermilion bg-surface px-5 py-4"
+          >
+            <div>
+              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+                Hold expires in
+              </p>
+              <p className="mt-1 text-xs text-muted">
+                Closing the payment window keeps your hold. Refreshing preserves
+                this timer.
+              </p>
+            </div>
+            <p className="font-mono text-4xl font-semibold leading-none tracking-[0.04em] text-fg sm:text-5xl">
+              <OdometerNumber value={`${mm}:${ss}`} />
+            </p>
+          </section>
         </div>
-        <div>
-          <dt className="text-xs text-slate-500">Amount</dt>
-          <dd className="font-semibold text-slate-900">
-            {formatINRFromPaise(TICKET_PRICE_PAISE)}
-          </dd>
-        </div>
-      </dl>
+      </div>
 
-      {effectiveStatus === "PENDING" && (
-        <div className="mt-6 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-center">
-          <p className="text-xs font-medium uppercase tracking-wide text-indigo-700">
-            Seat Hold Expires In
-          </p>
-          <p className="mt-1 font-mono text-3xl font-bold text-indigo-900">
-            {mm}:{ss}
-          </p>
-          <p className="mt-1 text-xs text-indigo-700">
-            Closing the payment popup keeps your hold. Refreshing preserves this
-            timer.
-          </p>
-        </div>
-      )}
+      {/* Order summary as the signature printed ticket */}
+      <TicketStub
+        eyebrow="ORDER SUMMARY"
+        title={EVENT_NAME}
+        subtitle={`Booking ${booking.bookingCode}`}
+        seatLabel={booking.seatLabel ? "SEAT" : "ORIG"}
+        seatDisplay={seatDisplay}
+        decodeSeat
+        stub={stubContent}
+        stubCaption={
+          effectiveStatus === "PENDING"
+            ? "Razorpay Test Mode"
+            : effectiveStatus
+        }
+      >
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-xs sm:grid-cols-3">
+          <div>
+            <dt className="font-mono text-[10px] uppercase tracking-[0.12em] text-ticket-muted">
+              Amount
+            </dt>
+            <dd className="mt-0.5 font-mono text-sm font-semibold text-ticket-fg tabular-nums">
+              {priceLabel}
+            </dd>
+          </div>
+          <div>
+            <dt className="font-mono text-[10px] uppercase tracking-[0.12em] text-ticket-muted">
+              Attendee
+            </dt>
+            <dd className="mt-0.5 truncate font-semibold text-ticket-fg">
+              {booking.attendeeName}
+            </dd>
+          </div>
+          <div className="col-span-2 sm:col-span-1">
+            <dt className="font-mono text-[10px] uppercase tracking-[0.12em] text-ticket-muted">
+              Status
+            </dt>
+            <dd className="mt-0.5 font-mono font-semibold text-ticket-fg">
+              {verifying ? "VERIFYING" : effectiveStatus}
+            </dd>
+          </div>
+        </dl>
+      </TicketStub>
 
+      {/* On-page state explanations (never replaced by toasts) */}
       {message && (
-        <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800">
+        <div
+          role="status"
+          className="border-l-4 border-status-ok bg-status-ok-bg px-4 py-3 text-sm text-status-ok-text"
+        >
           {message}
         </div>
       )}
       {error && (
         <div
           role="alert"
-          className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
+          className="border-l-4 border-status-bad bg-status-bad-bg px-4 py-3 text-sm text-status-bad-text"
         >
           {error}
         </div>
       )}
 
-      <div className="mt-6 flex flex-wrap gap-3">
-        {effectiveStatus === "PENDING" && (
-          <>
-            <button
-              type="button"
-              onClick={handlePay}
-              disabled={busy || !sdkReady}
-              className="flex-1 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {busy
-                ? "Preparing payment..."
-                : `Pay ${formatINRFromPaise(TICKET_PRICE_PAISE)} (Test Mode)`}
-            </button>
-            <button
-              type="button"
-              onClick={handleCancel}
-              disabled={cancelling || busy}
-              className="rounded-xl border border-red-300 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
-            >
-              {cancelling ? "Cancelling..." : "Cancel Hold"}
-            </button>
-          </>
-        )}
-
-        {effectiveStatus === "CONFIRMED" && (
-          <div className="w-full space-y-3">
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
-              <strong>Ticket confirmed!</strong> Your seat is locked in and your
-              signed QR pass is ready.
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Link
-                href="/tickets"
-                className="inline-block rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
-              >
-                View &amp; Download QR Ticket
-              </Link>
-              <Link
-                href="/"
-                className="inline-block rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                Back to event page
-              </Link>
-            </div>
-          </div>
-        )}
-
-        {effectiveStatus === "EXPIRED" && (
-          <div className="w-full space-y-3">
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-              <strong>Hold expired.</strong> Your 5-minute reservation ended and
-              the seat was released. If money was already deducted, our webhook
-              will either reassign a free seat or issue an automatic refund.
-            </div>
-            <Link
-              href="/"
-              className="inline-block rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
-            >
-              Reserve another seat
-            </Link>
-          </div>
-        )}
-
-        {effectiveStatus === "CANCELLED" && (
-          <div className="w-full space-y-3">
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-              <strong>Booking cancelled.</strong> Your seat has been released.
-            </div>
-            <Link
-              href="/"
-              className="inline-block rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
-            >
-              Back to event page
-            </Link>
-          </div>
-        )}
-
-        {effectiveStatus === "FAILED" && (
-          <div className="w-full space-y-3">
-            <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-              <strong>Payment failed before hold expiry.</strong> No ticket was
-              issued and your seat has been released.
-            </div>
-            <Link
-              href="/"
-              className="inline-block rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
-            >
-              Try reserving again
-            </Link>
-          </div>
-        )}
-
-        {(effectiveStatus === "REFUND_REQUIRED" ||
-          effectiveStatus === "REFUNDED") && (
-          <div className="w-full space-y-3">
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-              <strong>
-                {effectiveStatus === "REFUNDED"
-                  ? "Refund processed."
-                  : "Refund queued."}
-              </strong>{" "}
-              No valid ticket is issued for this booking. Check My Tickets for
-              refund details.
-            </div>
-            <Link
-              href="/tickets"
-              className="inline-block rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
-            >
-              View My Tickets
-            </Link>
-          </div>
-        )}
-      </div>
+      {effectiveStatus === "EXPIRED" && (
+        <div className="border-l-4 border-rule-strong bg-surface px-4 py-3 text-sm text-fg">
+          <strong>Hold expired.</strong> Your 5-minute reservation ended and the
+          seat was released. If a payment was deducted, the webhook reassigns a
+          free seat or triggers a refund automatically.
+        </div>
+      )}
+      {effectiveStatus === "CANCELLED" && (
+        <div className="border-l-4 border-rule-strong bg-surface px-4 py-3 text-sm text-fg">
+          <strong>Booking cancelled.</strong> Your seat has been released.
+        </div>
+      )}
+      {effectiveStatus === "FAILED" && (
+        <div className="border-l-4 border-status-bad bg-status-bad-bg px-4 py-3 text-sm text-status-bad-text">
+          <strong>Payment failed before hold expiry.</strong> No ticket was
+          issued and your seat has been released.
+        </div>
+      )}
+      {(effectiveStatus === "REFUND_REQUIRED" ||
+        effectiveStatus === "REFUNDED") && (
+        <div className="border-l-4 border-status-warn bg-status-warn-bg px-4 py-3 text-sm text-status-warn-text">
+          <strong>
+            {effectiveStatus === "REFUNDED"
+              ? "Refund processed."
+              : "Refund queued."}
+          </strong>{" "}
+          No valid ticket is issued for this booking. See My Tickets for refund
+          details.
+        </div>
+      )}
+      {effectiveStatus === "SOLD_OUT" && (
+        <div className="border-l-4 border-status-bad bg-status-bad-bg px-4 py-3 text-sm text-status-bad-text">
+          <strong>Sold out.</strong> All 100 seats have been confirmed.
+        </div>
+      )}
+      {effectiveStatus === "ALL_SEATS_HELD" && (
+        <div className="border-l-4 border-status-warn bg-status-warn-bg px-4 py-3 text-sm text-status-warn-text">
+          <strong>All seats held.</strong> Try again in a moment if a hold
+          expires.
+        </div>
+      )}
     </div>
   );
 }

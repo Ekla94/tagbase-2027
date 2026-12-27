@@ -1,9 +1,12 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { OrganizerDashboardClient } from "@/components/OrganizerDashboardClient";
+import {
+  formatPosterDateIST,
+  formatPosterTimeIST,
+} from "@/components/ui-format";
 import { getCurrentUser } from "@/lib/auth";
 import { EVENT_NAME, EVENT_STARTS_AT_ISO } from "@/lib/constants";
-import { formatDateTimeIST } from "@/lib/format";
 import {
   canViewOrganizerDashboard,
   getOrganizerPermissions,
@@ -19,18 +22,22 @@ export default async function OrganizerPage() {
 
   if (!canViewOrganizerDashboard(user.role)) {
     return (
-      <main className="mx-auto max-w-xl px-4 py-16 text-center">
-        <div className="rounded-2xl border border-red-200 bg-white p-8 shadow-sm">
-          <h1 className="text-2xl font-bold text-red-700">403 — Forbidden</h1>
-          <p className="mt-3 text-sm text-slate-600">
-            Your account ({user.role}) does not have access to the organizer
-            dashboard.
+      <main className="mx-auto max-w-xl px-4 py-16">
+        <div className="border-l-4 border-status-bad bg-surface p-6 sm:p-8">
+          <p className="font-mono text-xs uppercase tracking-[0.14em] text-status-bad-text">
+            403 · Forbidden
+          </p>
+          <h1 className="mt-2 font-poster text-3xl uppercase text-fg">
+            Organizer access required
+          </h1>
+          <p className="mt-2 text-sm text-muted">
+            Your account ({user.role}) cannot view the organizer dashboard.
           </p>
           <Link
             href="/"
-            className="mt-6 inline-block rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+            className="mt-6 inline-flex min-h-[44px] items-center rounded-[2px] bg-vermilion px-4 py-2 text-sm font-bold uppercase tracking-[0.05em] text-vermilion-ink hover:bg-vermilion-hover"
           >
-            Back to event page
+            Back to event
           </Link>
         </div>
       </main>
@@ -38,13 +45,16 @@ export default async function OrganizerPage() {
   }
 
   const permissions = getOrganizerPermissions(user.role);
+  const eventDateLabel = `${formatPosterDateIST(
+    EVENT_STARTS_AT_ISO
+  )}, ${formatPosterTimeIST(EVENT_STARTS_AT_ISO)}`;
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+    <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
       <OrganizerDashboardClient
         permissions={permissions}
         eventName={EVENT_NAME}
-        eventDateLabel={formatDateTimeIST(EVENT_STARTS_AT_ISO)}
+        eventDateLabel={eventDateLabel}
       />
     </main>
   );
