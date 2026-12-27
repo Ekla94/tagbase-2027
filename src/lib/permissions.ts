@@ -1,6 +1,10 @@
 import { Role } from "@prisma/client";
 import { maskEmail } from "./validation";
 
+export function canReserveSeat(role: Role): boolean {
+  return role === Role.ATTENDEE;
+}
+
 export function canViewOrganizerDashboard(role: Role): boolean {
   return role === Role.ORGANIZER || role === Role.DEMO_ORGANIZER;
 }

@@ -219,6 +219,19 @@ async function main() {
     const orgJar = await login(org.email, pw, "198.51.100.11");
     const demoJar = await login(demoOrg.email, pw, "198.51.100.12");
 
+    // 0. Staff roles (ORGANIZER and DEMO_ORGANIZER) must be strictly blocked from reserving seats (403)
+    const staffReserveOrg = await fetch(`${BASE}/api/bookings`, {
+      method: "POST",
+      headers: { Cookie: orgJar.header() },
+    });
+    const staffReserveDemo = await fetch(`${BASE}/api/bookings`, {
+      method: "POST",
+      headers: { Cookie: demoJar.header() },
+    });
+    assert.equal(staffReserveOrg.status, 403, "ORGANIZER must get 403 on POST /api/bookings");
+    assert.equal(staffReserveDemo.status, 403, "DEMO_ORGANIZER must get 403 on POST /api/bookings");
+    console.log("PASS [staff booking guard]: ORGANIZER=403, DEMO_ORGANIZER=403 on POST /api/bookings");
+
     // 1. DEMO_ORGANIZER blocked from EVERY write/export endpoint + email search oracle blocked
     const demoWrites = await Promise.all([
       fetch(`${BASE}/api/organizer/checkin`, {

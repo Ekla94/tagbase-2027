@@ -1,6 +1,7 @@
 import { Role } from "@prisma/client";
 import { describe, expect, it } from "vitest";
 import {
+  canReserveSeat,
   formatEmailForViewer,
   getOrganizerPermissions,
 } from "@/lib/permissions";
@@ -65,5 +66,11 @@ describe("Phase 2 validation, masking, and permissions", () => {
       canSeeUnmaskedEmails: false,
       isDemoOrganizer: false,
     });
+  });
+
+  it("restricts seat reservations strictly to ATTENDEE", () => {
+    expect(canReserveSeat(Role.ATTENDEE)).toBe(true);
+    expect(canReserveSeat(Role.ORGANIZER)).toBe(false);
+    expect(canReserveSeat(Role.DEMO_ORGANIZER)).toBe(false);
   });
 });

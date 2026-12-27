@@ -1,7 +1,7 @@
-import { Role } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { requireApiAuth } from "@/lib/auth";
 import { EVENT_SLUG } from "@/lib/constants";
+import { canReserveSeat } from "@/lib/permissions";
 import {
   RATE_LIMIT_RULES,
   checkRateLimit,
@@ -25,10 +25,10 @@ export async function POST(req: Request) {
   const auth = await requireApiAuth();
   if (!auth.ok) return auth.response;
 
-  // Block view-only DEMO_ORGANIZER from write actions
-  if (auth.user.role === Role.DEMO_ORGANIZER) {
+  // Strictly restrict seat reservations to ATTENDEE accounts (block ORGANIZER & DEMO_ORGANIZER).
+  if (!canReserveSeat(auth.user.role)) {
     return NextResponse.json(
-      { error: "Forbidden: view-only demo organizer cannot reserve seats." },
+      { error: "Forbidden: only attendee accounts can reserve seats." },
       { status: 403 }
     );
   }

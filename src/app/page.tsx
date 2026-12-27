@@ -14,7 +14,10 @@ import {
 } from "@/lib/constants";
 import { prisma } from "@/lib/db";
 import { formatDateTimeIST, formatINRFromPaise } from "@/lib/format";
-import { canViewOrganizerDashboard } from "@/lib/permissions";
+import {
+  canReserveSeat,
+  canViewOrganizerDashboard,
+} from "@/lib/permissions";
 import { getEventWithLiveCounts } from "@/lib/reservations";
 
 export const dynamic = "force-dynamic";
@@ -27,9 +30,11 @@ export default async function HomePage() {
 
   const counts = event?.counts;
 
-  // Check if the logged-in user already has an active PENDING or CONFIRMED booking
+  const isAttendee = Boolean(user && canReserveSeat(user.role));
+
+  // Check if the logged-in attendee already has an active PENDING or CONFIRMED booking
   const activeBooking =
-    user && event && user.role !== "DEMO_ORGANIZER"
+    user && event && isAttendee
       ? await prisma.booking.findFirst({
           where: {
             userId: user.id,
@@ -115,7 +120,7 @@ export default async function HomePage() {
               >
                 Resume Checkout ({activeBooking.bookingCode})
               </Link>
-            ) : user.role !== "DEMO_ORGANIZER" ? (
+            ) : isAttendee ? (
               <ReserveButton
                 disabled={soldOut || allHeld}
                 disabledLabel={
@@ -139,8 +144,8 @@ export default async function HomePage() {
 
             <p className="w-full text-xs text-slate-500">
               Signed in as <strong>{user.name}</strong> ({user.role}).
-              {user.role === "DEMO_ORGANIZER" &&
-                " View-only demo accounts cannot reserve tickets."}
+              {!isAttendee &&
+                " Staff/organizer accounts cannot reserve attendee seats."}
             </p>
           </>
         ) : (
