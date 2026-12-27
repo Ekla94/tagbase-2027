@@ -232,13 +232,8 @@ async function main() {
     assert.equal(staffReserveDemo.status, 403, "DEMO_ORGANIZER must get 403 on POST /api/bookings");
     console.log("PASS [staff booking guard]: ORGANIZER=403, DEMO_ORGANIZER=403 on POST /api/bookings");
 
-    // 1. DEMO_ORGANIZER blocked from EVERY write/export endpoint + email search oracle blocked
+    // 1. DEMO_ORGANIZER blocked from undo/reconcile/refund/export (403) + email/name search oracle blocked + masked PII
     const demoWrites = await Promise.all([
-      fetch(`${BASE}/api/organizer/checkin`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Cookie: demoJar.header() },
-        body: JSON.stringify({ mode: "qr", payload: qr1 }),
-      }),
       fetch(`${BASE}/api/organizer/checkin/undo`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Cookie: demoJar.header() },
@@ -260,7 +255,45 @@ async function main() {
       assert.equal(r.status, 403, `Expected 403 for DEMO_ORGANIZER on ${r.url}, got ${r.status}`);
     }
 
-    // Email search oracle must return 0 matches for DEMO_ORGANIZER
+    // DEMO_ORGANIZER can open /organizer/scan and run GREEN -> YELLOW scan with masked names
+    const demoScanPage = await fetch(`${BASE}/organizer/scan`, {
+      headers: { Cookie: demoJar.header() },
+    });
+    assert.equal(demoScanPage.status, 200);
+    const demoScanGreen = await fetch(`${BASE}/api/organizer/checkin`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: demoJar.header() },
+      body: JSON.stringify({ mode: "manual", bookingId: b2.id }),
+    });
+    assert.equal(demoScanGreen.status, 200, "DEMO_ORGANIZER check-in should return 200 GREEN");
+    const demoScanGreenJson = (await demoScanGreen.json()) as {
+      verdict: string;
+      booking?: { attendeeName: string; checkedInByName: string };
+    };
+    assert.equal(demoScanGreenJson.verdict, "GREEN");
+    assert(demoScanGreenJson.booking?.attendeeName.includes("***"), "attendeeName must be masked for DEMO_ORGANIZER");
+    assert(!demoScanGreenJson.booking?.attendeeName.includes("Second"));
+    const demoScanYellow = await fetch(`${BASE}/api/organizer/checkin`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: demoJar.header() },
+      body: JSON.stringify({ mode: "manual", bookingId: b2.id }),
+    });
+    assert.equal(demoScanYellow.status, 409, "Repeat DEMO_ORGANIZER check-in should return 409 YELLOW");
+    const demoScanYellowJson = (await demoScanYellow.json()) as {
+      verdict: string;
+      booking?: { attendeeName: string; checkedInByName: string };
+    };
+    assert.equal(demoScanYellowJson.verdict, "YELLOW");
+    assert(demoScanYellowJson.booking?.attendeeName.includes("***"), "YELLOW attendeeName must be masked");
+    // Undo b2 back to unchecked via full ORGANIZER so later manual check-in test still works cleanly
+    const undoReset = await fetch(`${BASE}/api/organizer/checkin/undo`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: orgJar.header() },
+      body: JSON.stringify({ bookingId: b2.id, reason: "Reset after DEMO_ORGANIZER scanner test" }),
+    });
+    assert.equal(undoReset.status, 200);
+
+    // Email & name search oracle must return 0 matches for DEMO_ORGANIZER
     const demoSearchEmail = await fetch(
       `${BASE}/api/organizer/bookings?q=${encodeURIComponent(formulaEmail)}`,
       { headers: { Cookie: demoJar.header() } }
@@ -272,19 +305,30 @@ async function main() {
     assert.equal(demoSearchJson.emailsMasked, true);
     assert.equal(demoSearchJson.bookings.length, 0, "DEMO_ORGANIZER must not search by raw email!");
 
-    // Name search still works and returns masked email
+    const demoSearchName = await fetch(
+      `${BASE}/api/organizer/bookings?q=${encodeURIComponent("Second Attendee")}`,
+      { headers: { Cookie: demoJar.header() } }
+    );
+    const demoSearchNameJson = (await demoSearchName.json()) as {
+      bookings: Array<{ attendee: { name: string } }>;
+    };
+    assert.equal(demoSearchNameJson.bookings.length, 0, "DEMO_ORGANIZER must not search by raw name!");
+
+    // Listing returns masked names and emails
     const demoList = await fetch(`${BASE}/api/organizer/bookings`, {
       headers: { Cookie: demoJar.header() },
     });
     const demoListJson = (await demoList.json()) as {
-      bookings: Array<{ attendee: { email: string } }>;
+      bookings: Array<{ attendee: { name: string; email: string } }>;
     };
     assert(demoListJson.bookings.length >= 3);
     for (const row of demoListJson.bookings) {
       assert(row.attendee.email.includes("***"));
       assert.notEqual(row.attendee.email, formulaEmail);
+      assert(row.attendee.name.includes("***"));
+      assert(!row.attendee.name.includes("Second"));
     }
-    console.log("PASS [DEMO_ORGANIZER]: all 5 write/export APIs=403; email search oracle blocked; emails masked");
+    console.log("PASS [DEMO_ORGANIZER]: scanner GREEN->YELLOW works with masked PII; undo/reconcile/refund/export=403; search oracle blocked");
 
     // 2. Simultaneous scans (5 parallel requests with the exact same valid QR)
     const scanResponses = await Promise.all(

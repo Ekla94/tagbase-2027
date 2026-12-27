@@ -9,6 +9,7 @@ import { getAuthSecret } from "./env";
 import {
   canExportOrganizerData,
   canPerformOrganizerWriteAction,
+  canScanCheckIn,
   canViewOrganizerDashboard,
 } from "./permissions";
 import {
@@ -172,6 +173,23 @@ export async function requireOrganizerRead(): Promise<GuardResult> {
       ok: false,
       response: NextResponse.json(
         { error: "Forbidden: organizer access required." },
+        { status: 403 }
+      ),
+    };
+  }
+
+  return auth;
+}
+
+export async function requireScannerAccess(): Promise<GuardResult> {
+  const auth = await requireApiAuth();
+  if (!auth.ok) return auth;
+
+  if (!canScanCheckIn(auth.user.role)) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "Forbidden: scanner access required." },
         { status: 403 }
       ),
     };
