@@ -5,6 +5,20 @@ import { formatNameForViewer } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
+function sanitizeAuditMetadata(
+  metadata: unknown,
+  viewerRole: Parameters<typeof formatNameForViewer>[1]
+): unknown {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
+    return metadata;
+  }
+  const copy = { ...(metadata as Record<string, unknown>) };
+  if (typeof copy.firstCheckedInBy === "string") {
+    copy.firstCheckedInBy = formatNameForViewer(copy.firstCheckedInBy, viewerRole);
+  }
+  return copy;
+}
+
 export async function GET() {
   const auth = await requireOrganizerRead();
   if (!auth.ok) return auth.response;
@@ -29,7 +43,7 @@ export async function GET() {
         id: l.id,
         action: l.action,
         reason: l.reason,
-        metadata: l.metadata,
+        metadata: sanitizeAuditMetadata(l.metadata, auth.user.role),
         createdAt: l.createdAt.toISOString(),
         actorName: l.actor?.name
           ? formatNameForViewer(l.actor.name, auth.user.role)

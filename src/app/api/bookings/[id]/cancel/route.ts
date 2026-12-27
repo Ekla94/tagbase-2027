@@ -7,6 +7,7 @@ import {
   checkRateLimit,
 } from "@/lib/rate-limit";
 import { cancelBooking } from "@/lib/reservations";
+import { isSafeResourceId } from "@/lib/validation";
 
 export async function POST(
   req: Request,
@@ -37,7 +38,7 @@ export async function POST(
   }
 
   const { id } = await context.params;
-  if (!id || id.length > 100) {
+  if (!isSafeResourceId(id)) {
     return NextResponse.json({ error: "Invalid booking ID." }, { status: 400 });
   }
 

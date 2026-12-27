@@ -5,6 +5,7 @@ import { verifySameOrigin } from "@/lib/csrf";
 import { getPublicRazorpayKeyId } from "@/lib/env";
 import { ensureOrderForBooking } from "@/lib/payments";
 import { RATE_LIMIT_RULES, checkRateLimit } from "@/lib/rate-limit";
+import { isSafeResourceId } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +38,7 @@ export async function POST(
   }
 
   const { id } = await context.params;
-  if (!id || id.length > 100) {
+  if (!isSafeResourceId(id)) {
     return NextResponse.json({ error: "Invalid booking ID." }, { status: 400 });
   }
 

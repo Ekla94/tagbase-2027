@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireApiAuth } from "@/lib/auth";
 import { getBookingDetailForViewer } from "@/lib/reservations";
+import { isSafeResourceId } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,7 @@ export async function GET(
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  if (!id || id.length > 100) {
+  if (!isSafeResourceId(id)) {
     return NextResponse.json({ error: "Invalid booking ID." }, { status: 400 });
   }
 
@@ -26,6 +27,6 @@ export async function GET(
 
   return NextResponse.json(
     { serverTime: result.serverTime, booking: result.booking },
-    { headers: { "Cache-Control": "no-store, max-age=0" } }
+    { headers: { "Cache-Control": "private, no-store, max-age=0" } }
   );
 }

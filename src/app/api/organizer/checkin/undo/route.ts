@@ -3,10 +3,10 @@ import { z } from "zod";
 import { requireOrganizerWrite } from "@/lib/auth";
 import { undoCheckIn } from "@/lib/checkin";
 import { verifySameOrigin } from "@/lib/csrf";
-import { parseJsonBody } from "@/lib/validation";
+import { parseJsonBody, SAFE_ID_REGEX } from "@/lib/validation";
 
 const undoSchema = z.object({
-  bookingId: z.string().min(1).max(100),
+  bookingId: z.string().regex(SAFE_ID_REGEX, "Invalid booking ID."),
   reason: z
     .string()
     .trim()

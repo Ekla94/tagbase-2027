@@ -6,8 +6,11 @@ export async function GET() {
   const auth = await requireApiAuth();
   if (!auth.ok) return auth.response;
 
-  return NextResponse.json({
-    user: auth.user,
-    permissions: getOrganizerPermissions(auth.user.role),
-  });
+  return NextResponse.json(
+    {
+      user: auth.user,
+      permissions: getOrganizerPermissions(auth.user.role),
+    },
+    { headers: { "Cache-Control": "private, no-store, max-age=0" } }
+  );
 }

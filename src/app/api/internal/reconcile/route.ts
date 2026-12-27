@@ -9,7 +9,18 @@ async function handleReconcile(req: Request) {
   if (!auth.ok) return auth.response;
 
   const summary = await reconcilePendingOrders({ actorId: null });
-  return NextResponse.json({ ok: true, ...summary });
+  if (summary.errors.length > 0) {
+    console.error("Cron reconcile partial errors:", summary.errors);
+  }
+  return NextResponse.json({
+    ok: true,
+    ordersChecked: summary.ordersChecked,
+    confirmedCount: summary.confirmedCount,
+    refundQueuedCount: summary.refundQueuedCount,
+    refundsRetried: summary.refundsRetried,
+    refundsProcessed: summary.refundsProcessed,
+    errorCount: summary.errors.length,
+  });
 }
 
 export async function GET(req: Request) {

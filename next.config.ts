@@ -19,6 +19,9 @@ const CSP_DIRECTIVES = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   async headers() {
+    const privateNoStore = [
+      { key: "Cache-Control", value: "private, no-store, max-age=0" },
+    ];
     return [
       {
         source: "/(.*)",
@@ -39,6 +42,17 @@ const nextConfig: NextConfig = {
           { key: "X-Permitted-Cross-Domain-Policies", value: "none" },
         ],
       },
+      // Explicit private, no-store on all private pages & authenticated APIs
+      { source: "/tickets", headers: privateNoStore },
+      { source: "/checkout/:path*", headers: privateNoStore },
+      { source: "/organizer", headers: privateNoStore },
+      { source: "/organizer/:path*", headers: privateNoStore },
+      { source: "/api/me", headers: privateNoStore },
+      { source: "/api/bookings", headers: privateNoStore },
+      { source: "/api/bookings/:path*", headers: privateNoStore },
+      { source: "/api/payments/:path*", headers: privateNoStore },
+      { source: "/api/organizer/:path*", headers: privateNoStore },
+      { source: "/api/internal/:path*", headers: privateNoStore },
     ];
   },
 };
