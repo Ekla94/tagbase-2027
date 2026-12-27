@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execSync } from "node:child_process";
+import { execSync, spawn } from "node:child_process";
 import { PrismaClient, Role } from "@prisma/client";
 import {
   EVENT_DESCRIPTION,
@@ -196,8 +196,14 @@ async function run() {
     }
   }
   await verifySeatBookingInvariant(event.id);
+  const dupCheck500 = await testPrisma.booking.findMany({
+    where: { eventId: event.id, status: { in: ["PENDING", "CONFIRMED"] } },
+    select: { seatId: true, userId: true },
+  });
+  const dupSeats500 = dupCheck500.length - new Set(dupCheck500.map((b) => b.seatId)).size;
+  const dupUsers500 = dupCheck500.length - new Set(dupCheck500.map((b) => b.userId)).size;
   console.log(
-    `RESULT [500 simultaneous]: succeeded=${ok500}, ALL_SEATS_HELD=${held500}, SOLD_OUT=${soldOut500}, other=${other500}, errors=${rejected500}, wallMs=${wall500}, p50=${percentile(latencies, 50)}ms, p95=${percentile(latencies, 95)}ms, max=${percentile(latencies, 100)}ms`
+    `RESULT [500 simultaneous]: sent=500, succeeded=${ok500}, ALL_SEATS_HELD=${held500}, SOLD_OUT=${soldOut500}, other=${other500}, errors=${rejected500}, duplicateSeats=${dupSeats500}, duplicateUsers=${dupUsers500}, wallMs=${wall500}, p50=${percentile(latencies, 50)}ms, p95=${percentile(latencies, 95)}ms, max=${percentile(latencies, 100)}ms`
   );
   assert.equal(ok500, 100, `Expected exactly 100 holds, got ${ok500}`);
   assert.equal(rejected500, 0, "Expected 0 unhandled errors/deadlocks");
@@ -333,6 +339,53 @@ async function run() {
   assert.equal(raceRejected.length, 0, `Unexpected race error: ${String(raceRejected[0])}`);
   await verifySeatBookingInvariant(event.id);
   console.log("PASS [reserve + cancel + expiry race]: 0 deadlocks, 0 errors, all invariants intact");
+
+  // 7. Unauthorized HTTP cleanup endpoint check (server pointed at TEST_DATABASE_URL only!)
+  const cleanupPort = 3201;
+  const cleanupBase = `http://127.0.0.1:${cleanupPort}`;
+  const server = spawn(
+    process.execPath,
+    ["node_modules/next/dist/bin/next", "start", "-p", String(cleanupPort), "-H", "127.0.0.1"],
+    {
+      env: {
+        ...process.env,
+        DATABASE_URL: testDatabaseUrl,
+        DIRECT_URL: testDirectUrl,
+        NEXTAUTH_URL: cleanupBase,
+        NODE_ENV: "production",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    }
+  );
+  try {
+    const waitStart = Date.now();
+    while (Date.now() - waitStart < 20000) {
+      try {
+        const r = await fetch(`${cleanupBase}/api/internal/cleanup`);
+        if (r.status === 401) break;
+      } catch {
+        // retry
+      }
+      await new Promise((r) => setTimeout(r, 300));
+    }
+
+    const noAuthGet = await fetch(`${cleanupBase}/api/internal/cleanup`);
+    const badAuthPost = await fetch(`${cleanupBase}/api/internal/cleanup`, {
+      method: "POST",
+      headers: { Authorization: "Bearer definitely-wrong-secret" },
+    });
+    const goodAuthPost = await fetch(`${cleanupBase}/api/internal/cleanup`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+    });
+    assert.equal(noAuthGet.status, 401, "Missing CRON_SECRET must return 401");
+    assert.equal(badAuthPost.status, 401, "Wrong CRON_SECRET must return 401");
+    assert.equal(goodAuthPost.status, 200, "Valid CRON_SECRET must return 200");
+    console.log("PASS [HTTP cleanup auth]: missing=401, wrong=401, valid=200 (on test DB server)");
+  } finally {
+    server.kill("SIGTERM");
+    await new Promise((r) => setTimeout(r, 300));
+  }
 
   await resetTestDb(event.id);
   console.log("ALL PHASE 3 CONCURRENCY TESTS PASSED on isolated test DB.");

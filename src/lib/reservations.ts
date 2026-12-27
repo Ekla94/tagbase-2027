@@ -1,10 +1,6 @@
 import crypto from "node:crypto";
 import { BookingStatus, Prisma, PrismaClient, Role } from "@prisma/client";
-import {
-  EVENT_SLUG,
-  HOLD_MINUTES,
-  TICKET_PRICE_PAISE,
-} from "./constants";
+import { EVENT_SLUG } from "./constants";
 import { prisma } from "./db";
 import { formatEmailForViewer } from "./permissions";
 import { cleanupExpiredRateLimits } from "./rate-limit";
@@ -365,17 +361,59 @@ export type ReserveSeatResult =
     };
 
 /**
- * Reserves one seat in a short PostgreSQL transaction using SELECT ... FOR UPDATE SKIP LOCKED.
- * Canonical lock order: users -> bookings (id ASC) -> seats (id ASC).
- * Commits BEFORE any Razorpay API call is ever made.
+ * Reserves one seat via the single-round-trip PostgreSQL function `reserve_seat_atomic`.
+ * Canonical lock order: users -> bookings (id ASC) -> seats (id ASC) with SELECT ... FOR UPDATE SKIP LOCKED.
+ * Runs in 1 network round-trip (implicit transaction) to prevent connection-pool exhaustion under spikes,
+ * and commits BEFORE any Razorpay API call is ever made.
  */
 export async function reserveSeat(
   userId: string,
   eventSlug: string = EVENT_SLUG,
   db: PrismaClient = prisma
 ): Promise<ReserveSeatResult> {
-  const event = await db.event.findUnique({ where: { slug: eventSlug } });
-  if (!event) {
+  const newBookingId = crypto.randomUUID();
+  const newBookingCode = generateBookingCode();
+
+  const rows = await db.$queryRaw<
+    Array<{
+      outcome: string;
+      reused: boolean;
+      expired_previous: boolean;
+      booking_id: string | null;
+      booking_code: string | null;
+      event_id: string | null;
+      seat_id: string | null;
+      seat_label: string | null;
+      original_seat_number: number | null;
+      status: BookingStatus | null;
+      amount_paise: number | null;
+      razorpay_order_id: string | null;
+      hold_expires_at: Date | null;
+      checked_in_at: Date | null;
+      created_at: Date | null;
+      server_time: Date;
+      total_seats: number;
+      available_seats: number;
+      held_seats: number;
+      confirmed_seats: number;
+    }>
+  >`
+    SELECT * FROM "reserve_seat_atomic"(
+      ${userId},
+      ${eventSlug},
+      ${newBookingId},
+      ${newBookingCode}
+    )
+  `;
+
+  const row = rows[0];
+  if (!row) {
+    throw new Error("reserve_seat_atomic returned no row");
+  }
+
+  const serverTime = row.server_time.toISOString();
+
+  if (row.outcome === "EVENT_NOT_FOUND") {
     return {
       ok: false,
       status: 404,
@@ -384,332 +422,77 @@ export async function reserveSeat(
     };
   }
 
-  const txResult = await db.$transaction(
-    async (tx): Promise<ReserveSeatResult> => {
-      // 1. Lock user row first (canonical order: users -> bookings -> seats).
-      // Serializes double clicks / two tabs from the same user cleanly.
-      const userRows = await tx.$queryRaw<
-        Array<{ id: string; role: Role; server_time: Date }>
-      >`
-        SELECT "id", "role", NOW() AS server_time
-        FROM "users"
-        WHERE "id" = ${userId}
-        FOR UPDATE
-      `;
-      const userRow = userRows[0];
-      if (!userRow || userRow.role === Role.DEMO_ORGANIZER) {
-        return {
-          ok: false,
-          status: 403,
-          code: "FORBIDDEN_ROLE",
-          message:
-            userRow?.role === Role.DEMO_ORGANIZER
-              ? "View-only demo organizer accounts cannot reserve seats."
-              : "Forbidden.",
-        };
-      }
+  if (row.outcome === "FORBIDDEN_ROLE") {
+    return {
+      ok: false,
+      status: 403,
+      code: "FORBIDDEN_ROLE",
+      message: "View-only demo organizer accounts or invalid users cannot reserve seats.",
+    };
+  }
 
-      // 2. Lock all active bookings for this user ordered by id ASC.
-      const activeBookings = await tx.$queryRaw<
-        Array<{
-          id: string;
-          booking_code: string;
-          event_id: string;
-          seat_id: string | null;
-          original_seat_number: number;
-          status: BookingStatus;
-          amount_paise: number;
-          razorpay_order_id: string | null;
-          hold_expires_at: Date;
-          checked_in_at: Date | null;
-          created_at: Date;
-          is_expired: boolean;
-          server_time: Date;
-        }>
-      >`
-        SELECT
-          "id",
-          "booking_code",
-          "event_id",
-          "seat_id",
-          "original_seat_number",
-          "status",
-          "amount_paise",
-          "razorpay_order_id",
-          "hold_expires_at",
-          "checked_in_at",
-          "created_at",
-          ("hold_expires_at" <= NOW()) AS is_expired,
-          NOW() AS server_time
-        FROM "bookings"
-        WHERE "user_id" = ${userId}
-          AND "event_id" = ${event.id}
-          AND "status" IN ('PENDING', 'CONFIRMED')
-        ORDER BY "id" ASC
-        FOR UPDATE
-      `;
+  if (row.outcome === "ALREADY_CONFIRMED") {
+    return {
+      ok: false,
+      status: 409,
+      code: "ALREADY_CONFIRMED",
+      message: "You already have a confirmed ticket for this event.",
+    };
+  }
 
-      // User already confirmed -> 409
-      const confirmed = activeBookings.find((b) => b.status === "CONFIRMED");
-      if (confirmed) {
-        return {
-          ok: false,
-          status: 409,
-          code: "ALREADY_CONFIRMED",
-          message: "You already have a confirmed ticket for this event.",
-        };
-      }
+  if (row.outcome === "ALL_SEATS_HELD") {
+    return {
+      ok: false,
+      status: 409,
+      code: "ALL_SEATS_HELD",
+      message:
+        "All remaining seats are currently held by other attendees. Please try again in a moment.",
+      counts: {
+        total: Number(row.total_seats),
+        available: Number(row.available_seats),
+        held: Number(row.held_seats),
+        confirmed: Number(row.confirmed_seats),
+        serverTime,
+      },
+    };
+  }
 
-      // Valid non-expired PENDING booking -> return as-is WITHOUT extending timer!
-      const validPending = activeBookings.find(
-        (b) => b.status === "PENDING" && !b.is_expired
-      );
-      if (validPending) {
-        const seat = validPending.seat_id
-          ? await tx.seat.findUnique({
-              where: { id: validPending.seat_id },
-              select: { label: true },
-            })
-          : null;
-        return {
-          ok: true,
-          reused: true,
-          expiredPrevious: false,
-          booking: {
-            id: validPending.id,
-            bookingCode: validPending.booking_code,
-            eventId: validPending.event_id,
-            seatId: validPending.seat_id,
-            seatLabel: seat?.label ?? null,
-            originalSeatNumber: validPending.original_seat_number,
-            status: validPending.status,
-            amountPaise: validPending.amount_paise,
-            razorpayOrderId: validPending.razorpay_order_id,
-            holdExpiresAt: validPending.hold_expires_at.toISOString(),
-            checkedInAt: validPending.checked_in_at?.toISOString() ?? null,
-            createdAt: validPending.created_at.toISOString(),
-            serverTime: validPending.server_time.toISOString(),
-          },
-        };
-      }
+  if (row.outcome === "SOLD_OUT") {
+    return {
+      ok: false,
+      status: 409,
+      code: "SOLD_OUT",
+      message: "Sold out! All 100 seats have been confirmed.",
+      counts: {
+        total: Number(row.total_seats),
+        available: Number(row.available_seats),
+        held: Number(row.held_seats),
+        confirmed: Number(row.confirmed_seats),
+        serverTime,
+      },
+    };
+  }
 
-      // Expired PENDING booking(s) owned by this user -> expire them & release seats in canonical order
-      let expiredPrevious = false;
-      const expiredPending = activeBookings.filter(
-        (b) => b.status === "PENDING" && b.is_expired
-      );
-      if (expiredPending.length > 0) {
-        expiredPrevious = true;
-        const expiredIds = expiredPending.map((b) => b.id);
-        const failedRows = await tx.$queryRaw<Array<{ booking_id: string }>>`
-          SELECT DISTINCT "booking_id"
-          FROM "payments"
-          WHERE "booking_id" = ANY(${expiredIds}::text[])
-            AND "status" = 'FAILED'
-        `;
-        const failedSet = new Set(failedRows.map((r) => r.booking_id));
-
-        const ownSeatIds = Array.from(
-          new Set(
-            expiredPending
-              .map((b) => b.seat_id)
-              .filter((id): id is string => Boolean(id))
-          )
-        ).sort();
-
-        if (ownSeatIds.length > 0) {
-          // Lock own seats in id ASC order
-          await tx.$queryRaw`
-            SELECT "id"
-            FROM "seats"
-            WHERE "id" = ANY(${ownSeatIds}::text[])
-            ORDER BY "id" ASC
-            FOR UPDATE
-          `;
-
-          await tx.$executeRaw`
-            UPDATE "seats"
-            SET "status" = 'AVAILABLE',
-                "current_booking_id" = NULL,
-                "hold_expires_at" = NULL,
-                "updated_at" = NOW()
-            WHERE "id" = ANY(${ownSeatIds}::text[])
-              AND "status" = 'HELD'
-              AND "current_booking_id" = ANY(${expiredIds}::text[])
-          `;
-        }
-
-        for (const b of expiredPending) {
-          const nextStatus: BookingStatus = failedSet.has(b.id)
-            ? "FAILED"
-            : "EXPIRED";
-          await tx.$executeRaw`
-            UPDATE "bookings"
-            SET "status" = ${nextStatus}::"BookingStatus",
-                "seat_id" = NULL,
-                "ticket_token" = NULL,
-                "ticket_issued_at" = NULL,
-                "updated_at" = NOW()
-            WHERE "id" = ${b.id}
-          `;
-        }
-      }
-
-      // 3. Allocate one AVAILABLE seat using SELECT ... FOR UPDATE SKIP LOCKED.
-      let seatRows = await tx.$queryRaw<
-        Array<{ id: string; seat_number: number; label: string }>
-      >`
-        SELECT "id", "seat_number", "label"
-        FROM "seats"
-        WHERE "event_id" = ${event.id}
-          AND "status" = 'AVAILABLE'
-        ORDER BY "seat_number" ASC
-        LIMIT 1
-        FOR UPDATE SKIP LOCKED
-      `;
-
-      // If no AVAILABLE seat exists right now, lazily expire a batch of OTHER users' stale holds
-      // (using SKIP LOCKED in bookings->seats order so no deadlock is possible), then retry once.
-      if (seatRows.length === 0) {
-        const cleaned = await expireStaleHoldsTx(tx, event.id, 20);
-        if (cleaned.expiredCount + cleaned.failedAfterAttemptCount + cleaned.releasedOrphanSeats > 0) {
-          seatRows = await tx.$queryRaw<
-            Array<{ id: string; seat_number: number; label: string }>
-          >`
-            SELECT "id", "seat_number", "label"
-            FROM "seats"
-            WHERE "event_id" = ${event.id}
-              AND "status" = 'AVAILABLE'
-            ORDER BY "seat_number" ASC
-            LIMIT 1
-            FOR UPDATE SKIP LOCKED
-          `;
-        }
-      }
-
-      if (seatRows.length === 0) {
-        const eventCounts = await getEventWithLiveCounts(event.slug, tx);
-        const counts = eventCounts?.counts;
-        const hasActiveHolds = (counts?.held ?? 0) > 0;
-        const hasExpiredHolds = (counts?.available ?? 0) > 0;
-
-        if (hasActiveHolds || hasExpiredHolds) {
-          return {
-            ok: false,
-            status: 409,
-            code: "ALL_SEATS_HELD",
-            message:
-              "All remaining seats are currently held by other attendees. Please try again in a moment.",
-            counts,
-          };
-        }
-
-        return {
-          ok: false,
-          status: 409,
-          code: "SOLD_OUT",
-          message: "Sold out! All 100 seats have been confirmed.",
-          counts,
-        };
-      }
-
-      const seat = seatRows[0];
-      const bookingId = crypto.randomUUID();
-      const bookingCode = generateBookingCode();
-
-      const inserted = await tx.$queryRaw<
-        Array<{
-          id: string;
-          booking_code: string;
-          event_id: string;
-          seat_id: string | null;
-          original_seat_number: number;
-          status: BookingStatus;
-          amount_paise: number;
-          razorpay_order_id: string | null;
-          hold_expires_at: Date;
-          checked_in_at: Date | null;
-          created_at: Date;
-          server_time: Date;
-        }>
-      >`
-        INSERT INTO "bookings" (
-          "id",
-          "booking_code",
-          "event_id",
-          "user_id",
-          "seat_id",
-          "original_seat_number",
-          "status",
-          "amount_paise",
-          "hold_expires_at",
-          "created_at",
-          "updated_at"
-        )
-        VALUES (
-          ${bookingId},
-          ${bookingCode},
-          ${event.id},
-          ${userId},
-          ${seat.id},
-          ${seat.seat_number},
-          'PENDING',
-          ${TICKET_PRICE_PAISE},
-          NOW() + make_interval(mins => ${HOLD_MINUTES}::int),
-          NOW(),
-          NOW()
-        )
-        RETURNING
-          "id",
-          "booking_code",
-          "event_id",
-          "seat_id",
-          "original_seat_number",
-          "status",
-          "amount_paise",
-          "razorpay_order_id",
-          "hold_expires_at",
-          "checked_in_at",
-          "created_at",
-          NOW() AS server_time
-      `;
-
-      const booking = inserted[0];
-
-      await tx.$executeRaw`
-        UPDATE "seats"
-        SET "status" = 'HELD',
-            "current_booking_id" = ${booking.id},
-            "hold_expires_at" = ${booking.hold_expires_at},
-            "updated_at" = NOW()
-        WHERE "id" = ${seat.id}
-      `;
-
-      return {
-        ok: true,
-        reused: false,
-        expiredPrevious,
-        booking: {
-          id: booking.id,
-          bookingCode: booking.booking_code,
-          eventId: booking.event_id,
-          seatId: booking.seat_id,
-          seatLabel: seat.label,
-          originalSeatNumber: booking.original_seat_number,
-          status: booking.status,
-          amountPaise: booking.amount_paise,
-          razorpayOrderId: booking.razorpay_order_id,
-          holdExpiresAt: booking.hold_expires_at.toISOString(),
-          checkedInAt: booking.checked_in_at?.toISOString() ?? null,
-          createdAt: booking.created_at.toISOString(),
-          serverTime: booking.server_time.toISOString(),
-        },
-      };
+  return {
+    ok: true,
+    reused: Boolean(row.reused),
+    expiredPrevious: Boolean(row.expired_previous),
+    booking: {
+      id: row.booking_id!,
+      bookingCode: row.booking_code!,
+      eventId: row.event_id!,
+      seatId: row.seat_id,
+      seatLabel: row.seat_label,
+      originalSeatNumber: Number(row.original_seat_number),
+      status: row.status!,
+      amountPaise: Number(row.amount_paise),
+      razorpayOrderId: row.razorpay_order_id,
+      holdExpiresAt: row.hold_expires_at!.toISOString(),
+      checkedInAt: row.checked_in_at?.toISOString() ?? null,
+      createdAt: row.created_at!.toISOString(),
+      serverTime,
     },
-    { maxWait: 10000, timeout: 15000 }
-  );
-
-  return txResult;
+  };
 }
 
 export type CancelBookingResult =
