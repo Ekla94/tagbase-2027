@@ -32,7 +32,7 @@ Built to eliminate last year's manual-registration failures (overbooking, paymen
 1. **Browse event:** Open `/` — see date/time locked in **IST (`Asia/Kolkata`)**, venue, ₹199 price, and fresh server-rendered **Available / Held / Confirmed** counts on load/navigation.
 2. **Try Attendee flow:** Click **Sign up to Reserve** (create any fresh test email — client cannot pick a role; server forces `ATTENDEE`).
 3. **Reserve & Checkout:** Click **Reserve Seat (₹199)** → see the refresh-safe 5-minute countdown. Close the Razorpay popup (`X`) to confirm the hold stays active. Refresh the page to confirm the timer continues accurately.
-4. **Pay in Razorpay Test Mode:** Click **Pay ₹199 (Test Mode)** → try `failure@razorpay` first (hold stays `PENDING` so you can retry!), then pay with `success@razorpay`.
+4. **Pay in Razorpay Test Mode:** Click **Pay ₹199** → choose either **Netbanking** (any bank) or **Card** (see test details below). Try a **failed** payment first (your seat hold stays `PENDING` so you can retry!), then complete a **successful** payment. *(No real money is charged — never enter real card details.)*
 5. **Download QR ticket:** Open **My Tickets** (`/tickets`) → see Booking ID, Payment ID, check-in status, refund status, and downloadable PNG QR code containing only `tb1.<random>.<hmac>`.
 6. **Preview Organizer Dashboard:** Log in as the **Demo Organizer** above → open **Organizer** (`/organizer`) → see live revenue/seat metrics, search & filters, audit logs, masked emails, and disabled write/export buttons (enforced server-side with `403`).
 
@@ -118,13 +118,24 @@ npm run dev
 
 ## Razorpay Test Mode Payment Steps
 
-Verified against official Razorpay docs (no real money is charged in Test Mode):
+Click **Pay ₹199** on the checkout page to open Razorpay Checkout, then choose either **Netbanking** or **Card**. Verified against official Razorpay Test Mode docs — **no real money is charged, and you should never enter real card or bank details.**
 
-- **UPI Success:** Enter `success@razorpay`
-- **UPI Failure:** Enter `failure@razorpay` *(Note: cancelling UPI in Test Mode can simulate success — always use `failure@razorpay` to test failures.)*
-- **Test Card (Indian Visa Debit):** `4100 2800 0000 1007`, any future expiry (e.g. `12/28`), any 3-digit CVV:
-  - OTP `123456` (4–10 digits) → **Success**
-  - OTP `12` (<4 digits) → **Failure**
+If a payment fails, your booking stays `PENDING` and your **seat hold remains active** until the 5-minute countdown expires, so you can click **Pay ₹199** again to retry.
+
+### Option 1: Netbanking (fastest)
+1. In the checkout modal, select **Netbanking** and pick **any bank** from the list.
+2. Razorpay opens a mock bank page with two buttons:
+   - **Success** → simulates a successful payment and confirms your ticket.
+   - **Failure** → simulates a failed payment (your seat hold stays active so you can retry).
+
+### Option 2: Test Card
+Do not assume the checkout popup shows test card details — enter these manually:
+- **Card number (Indian Visa Debit):** `4100 2800 0000 1007` *(other official Indian test cards: Mastercard Credit `5555 5100 0008 1006`, Mastercard Prepaid `5180 2872 0009 1001`)*
+- **Expiry:** Any future date (e.g., `12/30`)
+- **CVV:** Any random 3-digit number (e.g., `123`)
+- **Mock bank OTP page:**
+  - **Success:** Enter any OTP with **4 to 10 digits** (e.g., `123456`) and submit.
+  - **Failure:** Enter an OTP with **fewer than 4 digits** (e.g., `12`) and submit (your seat hold stays active so you can retry).
 
 ---
 
