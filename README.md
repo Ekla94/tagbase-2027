@@ -1,6 +1,6 @@
 # Tagbase 2027 — Event Ticketing & Venue Entry System
 
-> **Live Demo:** `https://<your-vercel-domain>.vercel.app` *(update after Vercel deploy)*  
+> **Live Demo:** https://tagbase-2027.vercel.app  
 > **Event:** Tagbase 2027 · **Wed, 24 Feb 2027, 05:00 PM IST** · **Anna Auditorium, VIT Vellore**
 
 Built to eliminate last year's manual-registration failures (overbooking, payment discrepancies, and chaotic gate entry). One mobile-friendly web app handles everything from seat reservation through Razorpay Test Mode checkout, signed QR tickets, and atomic venue check-in.
