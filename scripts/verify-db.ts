@@ -242,6 +242,16 @@ async function main() {
     throw e;
   });
 
+  const fnRows = await prisma.$queryRaw<Array<{ proname: string }>>`
+    SELECT proname FROM pg_proc
+    WHERE proname = 'reserve_seat_atomic'
+      AND pronamespace = 'public'::regnamespace
+  `;
+  if (fnRows.length !== 1) {
+    throw new Error("Missing PostgreSQL function reserve_seat_atomic");
+  }
+  console.log("Function OK: reserve_seat_atomic exists in public schema");
+
   const remainingBookings = await prisma.booking.count();
   console.log(`Post-verify booking count: ${remainingBookings}`);
 }

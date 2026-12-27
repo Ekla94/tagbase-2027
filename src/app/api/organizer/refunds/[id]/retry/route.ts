@@ -1,12 +1,23 @@
 import { NextResponse } from "next/server";
 import { requireOrganizerWrite } from "@/lib/auth";
+import { processRefundById } from "@/lib/payments";
 
-export async function POST() {
+export async function POST(
+  _req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
   const auth = await requireOrganizerWrite();
   if (!auth.ok) return auth.response;
 
-  return NextResponse.json(
-    { error: "Refund retry endpoint will be implemented in Phase 4." },
-    { status: 501 }
-  );
+  const { id } = await context.params;
+  if (!id || id.length > 100) {
+    return NextResponse.json({ error: "Invalid refund ID." }, { status: 400 });
+  }
+
+  const result = await processRefundById(id, { actorId: auth.user.id });
+  if (result.status === "NOT_FOUND") {
+    return NextResponse.json({ error: result.error }, { status: 404 });
+  }
+
+  return NextResponse.json(result, { status: result.ok ? 200 : 502 });
 }

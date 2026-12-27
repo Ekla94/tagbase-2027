@@ -1,8 +1,10 @@
 import Link from "next/link";
+import { ReserveButton } from "@/components/ReserveButton";
 import { getCurrentUser } from "@/lib/auth";
 import {
   EVENT_DESCRIPTION,
   EVENT_NAME,
+  EVENT_SLUG,
   EVENT_STARTS_AT_ISO,
   EVENT_VENUE,
   HOLD_MINUTES,
@@ -11,11 +13,17 @@ import {
 } from "@/lib/constants";
 import { formatDateTimeIST, formatINRFromPaise } from "@/lib/format";
 import { canViewOrganizerDashboard } from "@/lib/permissions";
+import { getEventWithLiveCounts } from "@/lib/reservations";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const user = await getCurrentUser();
+  const [user, event] = await Promise.all([
+    getCurrentUser(),
+    getEventWithLiveCounts(EVENT_SLUG),
+  ]);
+
+  const counts = event?.counts;
 
   return (
     <main className="mx-auto flex min-h-[calc(100vh-61px)] max-w-3xl flex-col justify-center px-6 py-12">
@@ -62,20 +70,38 @@ export default async function HomePage() {
         </div>
       </dl>
 
-      <div className="mt-6 flex flex-wrap items-center gap-3">
+      {counts && (
+        <div className="mt-4 grid grid-cols-3 gap-3 text-center">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+            <p className="text-xs font-medium text-emerald-700">Available</p>
+            <p className="text-2xl font-bold text-emerald-900">{counts.available}</p>
+          </div>
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
+            <p className="text-xs font-medium text-amber-700">Held</p>
+            <p className="text-2xl font-bold text-amber-900">{counts.held}</p>
+          </div>
+          <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3">
+            <p className="text-xs font-medium text-indigo-700">Confirmed</p>
+            <p className="text-2xl font-bold text-indigo-900">{counts.confirmed}</p>
+          </div>
+        </div>
+      )}
+
+      <div className="mt-6 flex flex-wrap items-start gap-3">
         {user ? (
           <>
-            <div className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-700 shadow-sm">
-              Signed in as <strong>{user.name}</strong> ({user.role})
-            </div>
+            {user.role !== "DEMO_ORGANIZER" && <ReserveButton />}
             {canViewOrganizerDashboard(user.role) && (
               <Link
                 href="/organizer"
-                className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700"
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50"
               >
                 Open Organizer Dashboard
               </Link>
             )}
+            <p className="w-full text-xs text-slate-500">
+              Signed in as <strong>{user.name}</strong> ({user.role}).
+            </p>
           </>
         ) : (
           <>
@@ -83,7 +109,7 @@ export default async function HomePage() {
               href="/signup"
               className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700"
             >
-              Sign up as Attendee
+              Sign up to Reserve
             </Link>
             <Link
               href="/login"
@@ -94,11 +120,6 @@ export default async function HomePage() {
           </>
         )}
       </div>
-
-      <p className="mt-6 text-xs text-slate-500">
-        Phase 2 auth &amp; RBAC ready. Seat reservations (Phase 3), Razorpay
-        checkout (Phase 4), and QR tickets (Phase 5) come next.
-      </p>
     </main>
   );
 }
