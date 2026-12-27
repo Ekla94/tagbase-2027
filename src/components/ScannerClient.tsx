@@ -22,6 +22,11 @@ interface ScanResultView {
   };
 }
 
+interface NetworkErrorState {
+  message: string;
+  payloadToRetry?: string;
+}
+
 interface SearchBookingRow {
   id: string;
   bookingCode: string;
@@ -41,64 +46,20 @@ export function ScannerClient({
   permissions: OrganizerPermissionsView;
 }) {
   const scannerRef = useRef<Html5Qrcode | null>(null);
-  const lastScanRef = useRef<{ payload: string; at: number }>({
-    payload: "",
-    at: 0,
-  });
+  // Synchronous lock ensures exactly ONE decode triggers ONE HTTP request.
+  const scanLockedRef = useRef(false);
 
   const [cameraActive, setCameraActive] = useState(false);
+  const [cameraPaused, setCameraPaused] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [manualPayload, setManualPayload] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<ScanResultView | null>(null);
+  const [networkError, setNetworkError] = useState<NetworkErrorState | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchBookingRow[]>([]);
   const [searching, setSearching] = useState(false);
-
-  const submitQr = useCallback(
-    async (payload: string) => {
-      if (!permissions.canWrite) {
-        setResult({
-          verdict: "RED",
-          code: "FORBIDDEN",
-          message: "View-only demo organizer cannot perform check-ins.",
-        });
-        return;
-      }
-
-      const trimmed = payload.trim();
-      if (!trimmed) return;
-
-      setSubmitting(true);
-      try {
-        const res = await fetch("/api/organizer/checkin", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: "qr", payload: trimmed }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (data.verdict) {
-          setResult(data as ScanResultView);
-        } else {
-          setResult({
-            verdict: "RED",
-            code: "ERROR",
-            message: data.error ?? "Check-in request failed.",
-          });
-        }
-      } catch {
-        setResult({
-          verdict: "RED",
-          code: "NETWORK_ERROR",
-          message: "Network error — check internet connection or use backup roster.",
-        });
-      } finally {
-        setSubmitting(false);
-      }
-    },
-    [permissions.canWrite]
-  );
 
   const stopCamera = useCallback(async () => {
     const inst = scannerRef.current;
@@ -112,11 +73,88 @@ export function ScannerClient({
       }
     }
     setCameraActive(false);
+    setCameraPaused(false);
   }, []);
+
+  const pauseCameraAfterDecode = useCallback(() => {
+    const inst = scannerRef.current;
+    if (!inst) return;
+    try {
+      inst.pause(true);
+      setCameraPaused(true);
+    } catch {
+      // Fallback: stop camera if pause is unsupported on a specific browser
+      void stopCamera();
+    }
+  }, [stopCamera]);
+
+  const submitQr = useCallback(
+    async (payload: string) => {
+      if (!permissions.canWrite) {
+        setNetworkError(null);
+        setResult({
+          verdict: "RED",
+          code: "FORBIDDEN",
+          message: "View-only demo organizer cannot perform check-ins.",
+        });
+        return;
+      }
+
+      const trimmed = payload.trim();
+      if (!trimmed) return;
+
+      setNetworkError(null);
+      setResult(null);
+      setSubmitting(true);
+      try {
+        const res = await fetch("/api/organizer/checkin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "qr", payload: trimmed }),
+        });
+
+        // Distinguish server outages (5xx) from actual ticket verdicts (200/400/409).
+        if (res.status >= 500) {
+          setNetworkError({
+            message:
+              "Server error while checking this ticket. Do NOT turn the attendee away yet — tap Retry.",
+            payloadToRetry: trimmed,
+          });
+          return;
+        }
+
+        const data = await res.json().catch(() => null);
+        if (data && data.verdict) {
+          setResult(data as ScanResultView);
+        } else {
+          setNetworkError({
+            message:
+              data?.error ??
+              "Could not read verification response. Please retry.",
+            payloadToRetry: trimmed,
+          });
+        }
+      } catch {
+        // Network error must NEVER display as GREEN valid or RED invalid!
+        setNetworkError({
+          message:
+            "Network error — could not reach the server. Check connection and tap Retry, or use the offline backup roster.",
+          payloadToRetry: trimmed,
+        });
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [permissions.canWrite]
+  );
 
   const startCamera = useCallback(async () => {
     if (!permissions.canWrite) return;
     setCameraError(null);
+    setResult(null);
+    setNetworkError(null);
+    scanLockedRef.current = false;
+
     try {
       const scanner = new Html5Qrcode(SCANNER_ELEMENT_ID);
       scannerRef.current = scanner;
@@ -124,14 +162,10 @@ export function ScannerClient({
         { facingMode: "environment" },
         { fps: 10, qrbox: { width: 240, height: 240 } },
         (decodedText) => {
-          const now = Date.now();
-          if (
-            decodedText === lastScanRef.current.payload &&
-            now - lastScanRef.current.at < 2500
-          ) {
-            return;
-          }
-          lastScanRef.current = { payload: decodedText, at: now };
+          // Immediately ignore every subsequent frame until volunteer taps "Scan Next Ticket"
+          if (scanLockedRef.current) return;
+          scanLockedRef.current = true;
+          pauseCameraAfterDecode();
           void submitQr(decodedText);
         },
         () => {
@@ -139,16 +173,35 @@ export function ScannerClient({
         }
       );
       setCameraActive(true);
+      setCameraPaused(false);
     } catch (err) {
       scannerRef.current = null;
       setCameraActive(false);
+      setCameraPaused(false);
       setCameraError(
         err instanceof Error
           ? `Camera unavailable: ${err.message}`
           : "Could not access camera. Check HTTPS/permissions or use manual code entry."
       );
     }
-  }, [permissions.canWrite, submitQr]);
+  }, [pauseCameraAfterDecode, permissions.canWrite, submitQr]);
+
+  const handleScanNextTicket = useCallback(() => {
+    setResult(null);
+    setNetworkError(null);
+    setManualPayload("");
+    scanLockedRef.current = false;
+
+    const inst = scannerRef.current;
+    if (inst && cameraActive) {
+      try {
+        inst.resume();
+        setCameraPaused(false);
+      } catch {
+        void startCamera();
+      }
+    }
+  }, [cameraActive, startCamera]);
 
   useEffect(() => {
     return () => {
@@ -160,14 +213,22 @@ export function ScannerClient({
     e.preventDefault();
     if (!searchQuery.trim()) return;
     setSearching(true);
+    setNetworkError(null);
     try {
       const params = new URLSearchParams({ q: searchQuery.trim() });
       const res = await fetch(`/api/organizer/bookings?${params.toString()}`, {
         cache: "no-store",
       });
-      if (!res.ok) return;
+      if (!res.ok) {
+        setNetworkError({ message: "Search request failed. Please retry." });
+        return;
+      }
       const data = await res.json();
       setSearchResults(data.bookings ?? []);
+    } catch {
+      setNetworkError({
+        message: "Network error while searching attendees. Please retry.",
+      });
     } finally {
       setSearching(false);
     }
@@ -175,6 +236,7 @@ export function ScannerClient({
 
   async function handleManualCheckIn(bookingId: string) {
     setSubmitting(true);
+    setNetworkError(null);
     try {
       const res = await fetch("/api/organizer/checkin", {
         method: "POST",
@@ -185,14 +247,18 @@ export function ScannerClient({
           note: "Manual check-in at gate after verifying physical ID",
         }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (data.verdict) {
+      if (res.status >= 500) {
+        setNetworkError({
+          message: "Server error during manual check-in. Please retry.",
+        });
+        return;
+      }
+      const data = await res.json().catch(() => null);
+      if (data && data.verdict) {
         setResult(data as ScanResultView);
       } else {
-        setResult({
-          verdict: "RED",
-          code: "ERROR",
-          message: data.error ?? "Manual check-in failed.",
+        setNetworkError({
+          message: data?.error ?? "Manual check-in failed. Please retry.",
         });
       }
       if (searchQuery.trim()) {
@@ -205,6 +271,10 @@ export function ScannerClient({
           setSearchResults(j.bookings ?? []);
         }
       }
+    } catch {
+      setNetworkError({
+        message: "Network error during manual check-in. Please retry.",
+      });
     } finally {
       setSubmitting(false);
     }
@@ -215,34 +285,45 @@ export function ScannerClient({
       `Undo check-in for ${bookingCode}. Enter mandatory reason:`
     );
     if (!reason || reason.trim().length < 3) return;
-    const res = await fetch("/api/organizer/checkin/undo", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ bookingId, reason: reason.trim() }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok) {
-      setResult({
-        verdict: "YELLOW",
-        code: "UNDONE",
-        message: `Check-in undone for ${bookingCode}. Audit logged.`,
+    setNetworkError(null);
+    try {
+      const res = await fetch("/api/organizer/checkin/undo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bookingId, reason: reason.trim() }),
       });
-    } else {
-      setResult({
-        verdict: "RED",
-        code: "ERROR",
-        message: data.error ?? "Undo failed.",
-      });
-    }
-    if (searchQuery.trim()) {
-      const params = new URLSearchParams({ q: searchQuery.trim() });
-      const r = await fetch(`/api/organizer/bookings?${params.toString()}`, {
-        cache: "no-store",
-      });
-      if (r.ok) {
-        const j = await r.json();
-        setSearchResults(j.bookings ?? []);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setResult({
+          verdict: "YELLOW",
+          code: "UNDONE",
+          message: `Check-in undone for ${bookingCode}. Audit logged.`,
+        });
+      } else if (res.status >= 500) {
+        setNetworkError({
+          message: "Server error while undoing check-in. Please retry.",
+        });
+      } else {
+        setResult({
+          verdict: "RED",
+          code: "ERROR",
+          message: data.error ?? "Undo failed.",
+        });
       }
+      if (searchQuery.trim()) {
+        const params = new URLSearchParams({ q: searchQuery.trim() });
+        const r = await fetch(`/api/organizer/bookings?${params.toString()}`, {
+          cache: "no-store",
+        });
+        if (r.ok) {
+          const j = await r.json();
+          setSearchResults(j.bookings ?? []);
+        }
+      }
+    } catch {
+      setNetworkError({
+        message: "Network error while undoing check-in. Please retry.",
+      });
     }
   }
 
@@ -278,7 +359,46 @@ export function ScannerClient({
         </div>
       )}
 
-      {/* Verdict banner */}
+      {/* Verifying indicator */}
+      {submitting && !result && !networkError && (
+        <section className="rounded-2xl border border-indigo-200 bg-indigo-50 p-5 text-center text-indigo-900">
+          <p className="text-sm font-semibold">Verifying ticket with server...</p>
+        </section>
+      )}
+
+      {/* Network error (distinct from GREEN/YELLOW/RED ticket verdicts!) */}
+      {networkError && (
+        <section
+          role="alert"
+          className="rounded-2xl border-2 border-slate-400 bg-slate-100 p-5 text-slate-900 shadow-sm"
+        >
+          <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+            Connection Issue · Not Verified
+          </p>
+          <p className="mt-1 text-base font-semibold">{networkError.message}</p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {networkError.payloadToRetry && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void submitQr(networkError.payloadToRetry!)}
+                className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+              >
+                Retry Verification
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleScanNextTicket}
+              className="rounded-lg border border-slate-400 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+            >
+              Scan Next Ticket
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Verdict banner — stays on screen until volunteer taps "Scan Next Ticket" */}
       {result && (
         <section
           role="status"
@@ -314,13 +434,31 @@ export function ScannerClient({
               )}
             </dl>
           )}
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={handleScanNextTicket}
+              className="w-full rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 sm:w-auto"
+            >
+              Scan Next Ticket
+            </button>
+          </div>
         </section>
       )}
 
       {/* Camera QR scanner */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-sm font-bold text-slate-900">Camera QR Scanner</h2>
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">
+              Camera QR Scanner
+            </h2>
+            {cameraActive && cameraPaused && (
+              <p className="text-xs font-medium text-amber-700">
+                Paused after scan — tap &ldquo;Scan Next Ticket&rdquo; to resume.
+              </p>
+            )}
+          </div>
           {!cameraActive ? (
             <button
               type="button"
@@ -331,13 +469,24 @@ export function ScannerClient({
               Start Camera
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={stopCamera}
-              className="rounded-lg border border-red-300 bg-white px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
-            >
-              Stop Camera
-            </button>
+            <div className="flex gap-2">
+              {cameraPaused && (
+                <button
+                  type="button"
+                  onClick={handleScanNextTicket}
+                  className="rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                >
+                  Scan Next Ticket
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={stopCamera}
+                className="rounded-lg border border-red-300 bg-white px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+              >
+                Stop Camera
+              </button>
+            </div>
           )}
         </div>
 
@@ -353,6 +502,8 @@ export function ScannerClient({
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            if (cameraActive && !cameraPaused) pauseCameraAfterDecode();
+            scanLockedRef.current = true;
             void submitQr(manualPayload);
           }}
           className="mt-4 flex flex-col gap-2 sm:flex-row"
