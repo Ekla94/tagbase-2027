@@ -14,7 +14,7 @@ export default async function CheckoutPage({
   const { bookingId } = await params;
   const user = await getCurrentUser();
   if (!user) {
-    redirect(`/login?callbackUrl=/checkout/${bookingId}`);
+    redirect(`/login?callbackUrl=${encodeURIComponent(`/checkout/${bookingId}`)}`);
   }
 
   const res = await getBookingDetailForViewer(bookingId, user);

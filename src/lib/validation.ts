@@ -13,6 +13,34 @@ export const emailSchema = z
   .transform((val) => normalizeEmail(val))
   .pipe(z.email("Please enter a valid email address.").max(254));
 
+const COMMON_WEAK_PASSWORDS = new Set([
+  "password123",
+  "password1234",
+  "qwerty1234",
+  "1234567890",
+  "admin12345",
+  "welcome123",
+  "tagbase2027",
+  "letmein123",
+]);
+
+export const signupPasswordSchema = z
+  .string()
+  .min(10, "Password must be at least 10 characters.")
+  .max(128, "Password must be 128 characters or fewer.")
+  .refine((val) => /[a-z]/.test(val), {
+    message: "Password must include a lowercase letter.",
+  })
+  .refine((val) => /[A-Z]/.test(val), {
+    message: "Password must include an uppercase letter.",
+  })
+  .refine((val) => /\d/.test(val), {
+    message: "Password must include a number.",
+  })
+  .refine((val) => !COMMON_WEAK_PASSWORDS.has(val.toLowerCase()), {
+    message: "Please choose a less common password.",
+  });
+
 export const signupSchema = z.object({
   name: z
     .string()
@@ -20,10 +48,7 @@ export const signupSchema = z.object({
     .min(2, "Name must be at least 2 characters.")
     .max(80, "Name must be 80 characters or fewer."),
   email: emailSchema,
-  password: z
-    .string()
-    .min(8, "Password must be at least 8 characters.")
-    .max(128, "Password must be 128 characters or fewer."),
+  password: signupPasswordSchema,
   // Intentionally NO `role` field — Zod strips unknown keys and the server always assigns ATTENDEE.
 });
 
@@ -56,16 +81,69 @@ export function maskEmail(email: string): string {
   return `${maskedLocal}@${maskedDomain}${tld}`;
 }
 
+/**
+ * Masks personal names for the public view-only DEMO_ORGANIZER role.
+ * Example: "Aarav Menon" -> "A*** M***", "Kabir" -> "K***"
+ */
+export function maskName(name: string): string {
+  const cleaned = name.trim();
+  if (!cleaned) return "***";
+  return cleaned
+    .split(/\s+/)
+    .map((part) => (part.length <= 1 ? "*" : `${part[0]}***`))
+    .join(" ");
+}
+
+/**
+ * Strictly restricts post-login redirect targets to same-origin relative paths.
+ * Blocks protocol-relative (`//evil.com`), backslash tricks (`/\evil.com`),
+ * control characters, and absolute external URLs.
+ */
+export function sanitizeCallbackUrl(raw: string | undefined | null): string {
+  if (!raw) return "/";
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return "/";
+  if (trimmed.includes("\\") || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+    return "/";
+  }
+  try {
+    const parsed = new URL(trimmed, "https://tagbase.local");
+    if (parsed.origin !== "https://tagbase.local") return "/";
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return "/";
+  }
+}
+
+const DEFAULT_MAX_JSON_BYTES = 64 * 1024; // 64 KB
+
 export async function parseJsonBody<T extends z.ZodTypeAny>(
   req: Request,
-  schema: T
+  schema: T,
+  maxBytes: number = DEFAULT_MAX_JSON_BYTES
 ): Promise<
   | { ok: true; data: z.infer<T> }
   | { ok: false; status: number; error: string; details?: string[] }
 > {
+  const contentLength = Number(req.headers.get("content-length") ?? "0");
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    return { ok: false, status: 413, error: "Request body is too large." };
+  }
+
+  let rawText: string;
+  try {
+    rawText = await req.text();
+  } catch {
+    return { ok: false, status: 400, error: "Could not read request body." };
+  }
+
+  if (Buffer.byteLength(rawText, "utf8") > maxBytes) {
+    return { ok: false, status: 413, error: "Request body is too large." };
+  }
+
   let raw: unknown;
   try {
-    raw = await req.json();
+    raw = JSON.parse(rawText);
   } catch {
     return { ok: false, status: 400, error: "Invalid JSON request body." };
   }

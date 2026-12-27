@@ -536,7 +536,7 @@ export function OrganizerDashboardClient({
           role="note"
           className="border-l-4 border-status-warn bg-status-warn-bg px-4 py-3 text-sm text-status-warn-text"
         >
-          <strong>Read-only demo:</strong> Emails are masked on the server and
+          <strong>Read-only demo:</strong> Names and emails are masked on the server and
           cannot be searched. Check-in, undo, refund retry, reconcile, and CSV
           export are disabled and blocked by the server.
         </div>

@@ -12,6 +12,7 @@ import {
   TOTAL_SEATS,
 } from "@/lib/constants";
 import { formatINRFromPaise } from "@/lib/format";
+import { sanitizeCallbackUrl } from "@/lib/validation";
 
 export default async function LoginPage({
   searchParams,
@@ -19,7 +20,7 @@ export default async function LoginPage({
   searchParams: Promise<{ callbackUrl?: string }>;
 }) {
   const params = await searchParams;
-  const callbackUrl = params.callbackUrl ?? "/";
+  const callbackUrl = sanitizeCallbackUrl(params.callbackUrl);
 
   return (
     <>

@@ -6,6 +6,21 @@ import { signIn } from "next-auth/react";
 import { useState } from "react";
 import { useToast } from "./ToastProvider";
 
+function sanitizeClientCallbackUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return "/";
+  if (trimmed.includes("\\") || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+    return "/";
+  }
+  try {
+    const parsed = new URL(trimmed, window.location.origin);
+    if (parsed.origin !== window.location.origin) return "/";
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return "/";
+  }
+}
+
 export function LoginForm({ callbackUrl }: { callbackUrl: string }) {
   const router = useRouter();
   const { pushToast } = useToast();
@@ -38,11 +53,7 @@ export function LoginForm({ callbackUrl }: { callbackUrl: string }) {
       }
 
       pushToast("success", "Signed in.");
-      const safeCallback =
-        callbackUrl.startsWith("/") && !callbackUrl.startsWith("//")
-          ? callbackUrl
-          : "/";
-      router.push(safeCallback);
+      router.push(sanitizeClientCallbackUrl(callbackUrl));
       router.refresh();
     } catch {
       setError("Could not reach the server. Please try again.");

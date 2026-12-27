@@ -1,5 +1,5 @@
 import { Role } from "@prisma/client";
-import { maskEmail } from "./validation";
+import { maskEmail, maskName } from "./validation";
 
 export function canReserveSeat(role: Role): boolean {
   return role === Role.ATTENDEE;
@@ -23,6 +23,10 @@ export function canSeeUnmaskedEmails(role: Role): boolean {
 
 export function formatEmailForViewer(email: string, viewerRole: Role): string {
   return canSeeUnmaskedEmails(viewerRole) ? email : maskEmail(email);
+}
+
+export function formatNameForViewer(name: string, viewerRole: Role): string {
+  return canSeeUnmaskedEmails(viewerRole) ? name : maskName(name);
 }
 
 export function getOrganizerPermissions(role: Role) {

@@ -1,6 +1,7 @@
 import { Role } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { requireApiAuth } from "@/lib/auth";
+import { verifySameOrigin } from "@/lib/csrf";
 import {
   RATE_LIMIT_RULES,
   checkRateLimit,
@@ -8,9 +9,12 @@ import {
 import { cancelBooking } from "@/lib/reservations";
 
 export async function POST(
-  _req: Request,
+  req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  const originCheck = verifySameOrigin(req);
+  if (!originCheck.ok) return originCheck.response;
+
   const auth = await requireApiAuth();
   if (!auth.ok) return auth.response;
 

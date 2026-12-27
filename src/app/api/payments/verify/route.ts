@@ -2,6 +2,7 @@ import { Role } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireApiAuth } from "@/lib/auth";
+import { verifySameOrigin } from "@/lib/csrf";
 import { prisma } from "@/lib/db";
 import { confirmPayment } from "@/lib/payments";
 import { RATE_LIMIT_RULES, checkRateLimit } from "@/lib/rate-limit";
@@ -19,6 +20,9 @@ const verifySchema = z.object({
 });
 
 export async function POST(req: Request) {
+  const originCheck = verifySameOrigin(req);
+  if (!originCheck.ok) return originCheck.response;
+
   const auth = await requireApiAuth();
   if (!auth.ok) return auth.response;
 

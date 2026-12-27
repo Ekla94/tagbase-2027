@@ -1,6 +1,7 @@
 import { Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
+import { verifySameOrigin } from "@/lib/csrf";
 import { prisma } from "@/lib/db";
 import {
   RATE_LIMIT_RULES,
@@ -10,6 +11,9 @@ import {
 import { parseJsonBody, signupSchema } from "@/lib/validation";
 
 export async function POST(req: Request) {
+  const originCheck = verifySameOrigin(req);
+  if (!originCheck.ok) return originCheck.response;
+
   const ip = extractClientIpFromHeaders(req.headers);
   const rate = await checkRateLimit(RATE_LIMIT_RULES.SIGNUP_IP, ip);
 
@@ -40,7 +44,10 @@ export async function POST(req: Request) {
 
   if (existing) {
     return NextResponse.json(
-      { error: "An account with this email already exists." },
+      {
+        error:
+          "Could not create account with these details. If you already registered, please log in.",
+      },
       { status: 409 }
     );
   }
@@ -70,7 +77,10 @@ export async function POST(req: Request) {
     const code = (err as { code?: string })?.code;
     if (code === "P2002") {
       return NextResponse.json(
-        { error: "An account with this email already exists." },
+        {
+          error:
+            "Could not create account with these details. If you already registered, please log in.",
+        },
         { status: 409 }
       );
     }

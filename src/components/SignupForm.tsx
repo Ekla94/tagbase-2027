@@ -125,12 +125,12 @@ export function SignupForm() {
           type="password"
           autoComplete="new-password"
           required
-          minLength={8}
+          minLength={10}
           maxLength={128}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           className="mt-1.5 block min-h-[46px] w-full rounded-[2px] border border-rule-strong bg-bg px-3.5 py-2.5 text-sm text-fg placeholder:text-muted/70 focus:border-vermilion focus:outline-none"
-          placeholder="Minimum 8 characters"
+          placeholder="10+ chars with upper, lower, and a number"
         />
       </div>
 

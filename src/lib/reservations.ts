@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { BookingStatus, Prisma, PrismaClient, Role } from "@prisma/client";
 import { EVENT_SLUG } from "./constants";
 import { prisma } from "./db";
-import { formatEmailForViewer } from "./permissions";
+import { formatEmailForViewer, formatNameForViewer } from "./permissions";
 import { cleanupExpiredRateLimits } from "./rate-limit";
 
 type DbClient = PrismaClient | Prisma.TransactionClient;
@@ -855,7 +855,9 @@ export async function getBookingDetailForViewer(
       event: booking.event,
       attendee: {
         id: booking.user.id,
-        name: booking.user.name,
+        name: isOwner
+          ? booking.user.name
+          : formatNameForViewer(booking.user.name, viewer.role),
         email: isOwner
           ? booking.user.email
           : formatEmailForViewer(booking.user.email, viewer.role),
@@ -869,7 +871,14 @@ export async function getBookingDetailForViewer(
       holdExpiresAt: booking.holdExpiresAt.toISOString(),
       hasTicket: Boolean(booking.ticketToken) && booking.status === "CONFIRMED",
       checkedInAt: booking.checkedInAt?.toISOString() ?? null,
-      checkedInBy: booking.checkedInBy,
+      checkedInBy: booking.checkedInBy
+        ? {
+            id: booking.checkedInBy.id,
+            name: isOwner
+              ? booking.checkedInBy.name
+              : formatNameForViewer(booking.checkedInBy.name, viewer.role),
+          }
+        : null,
       payments: booking.payments,
       refunds: booking.refunds,
       createdAt: booking.createdAt.toISOString(),
