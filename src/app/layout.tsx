@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
 import "./globals.css";
+import { Navbar } from "@/components/Navbar";
+import { Providers } from "@/components/Providers";
 import { EVENT_DESCRIPTION, EVENT_NAME, EVENT_VENUE } from "@/lib/constants";
-
-const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: `${EVENT_NAME} — Event Ticketing & Venue Entry`,
@@ -17,8 +16,11 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${inter.className} min-h-screen antialiased`}>
-        {children}
+      <body className="min-h-screen font-sans antialiased">
+        <Providers>
+          <Navbar />
+          {children}
+        </Providers>
       </body>
     </html>
   );

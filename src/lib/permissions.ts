@@ -1,0 +1,32 @@
+import { Role } from "@prisma/client";
+import { maskEmail } from "./validation";
+
+export function canViewOrganizerDashboard(role: Role): boolean {
+  return role === Role.ORGANIZER || role === Role.DEMO_ORGANIZER;
+}
+
+export function canPerformOrganizerWriteAction(role: Role): boolean {
+  return role === Role.ORGANIZER;
+}
+
+export function canExportOrganizerData(role: Role): boolean {
+  return role === Role.ORGANIZER;
+}
+
+export function canSeeUnmaskedEmails(role: Role): boolean {
+  return role === Role.ORGANIZER;
+}
+
+export function formatEmailForViewer(email: string, viewerRole: Role): string {
+  return canSeeUnmaskedEmails(viewerRole) ? email : maskEmail(email);
+}
+
+export function getOrganizerPermissions(role: Role) {
+  return {
+    canView: canViewOrganizerDashboard(role),
+    canWrite: canPerformOrganizerWriteAction(role),
+    canExport: canExportOrganizerData(role),
+    canSeeUnmaskedEmails: canSeeUnmaskedEmails(role),
+    isDemoOrganizer: role === Role.DEMO_ORGANIZER,
+  };
+}
